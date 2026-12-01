@@ -11,5 +11,5 @@ a service never reads another service's tables, it calls that service's API.
 | `order-service` | orders and their status history | `order_db` | M4 | #6 |
 | `payment-service` | simulated payments and refunds | `payment_db` | M5 | #7 |
 
-Common stack for all five: Java 25, Spring Boot 4.0, Maven with the Maven Wrapper, Flyway (see ADR-0004).
+Common stack for all five: Java 25, Spring Boot 4.2, Maven with the Maven Wrapper, Flyway (see ADR-0004).
 Each service is an independent Maven project with the same Spring Boot version.
