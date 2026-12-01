@@ -1,0 +1,38 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+
+# Java / Maven / Gradle
+target/
+build/
+*.class
+*.log
+.gradle/
+
+# Node
+node_modules/
+dist/
+coverage/
+.vite/
+npm-debug.log*
+
+# IDEs and OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Docker / local data
+*.local
+docker-data/
+mysql-data/
+
+# Tests and reports
+playwright-report/
+test-results/
