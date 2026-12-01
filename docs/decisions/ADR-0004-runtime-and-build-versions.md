@@ -16,7 +16,7 @@ tags) when each component is first created in M1, then pinned.
 | Area | Choice | Why | Fallback |
 |---|---|---|---|
 | Java | **25 (LTS)**, Eclipse Temurin | Current LTS, supported for years; records, virtual threads and pattern matching are good to learn on | 21 (LTS) if a tool or library lags |
-| Spring Boot | **4.0.x, latest patch** (Spring Framework 7) | Boot 3.x is at or near the end of open-source support; starting on 3.x would force a mid-project migration | 3.5.x |
+| Spring Boot | **4.2.x, latest patch** (see Amendment) (Spring Framework 7) | Boot 3.x is at or near the end of open-source support; starting on 3.x would force a mid-project migration | 3.5.x |
 | Build (Java) | **Maven + Maven Wrapper (`mvnw`)** | Matches the project plan; the wrapper pins the Maven version so no local install is needed | Gradle |
 | Node.js | **Latest LTS (24 or newer)** | Runs the BFF and the frontend tooling; pinned in `.nvmrc` | previous LTS |
 | Node language | **TypeScript 5.x**, strict mode | Project plan | none |
@@ -46,3 +46,11 @@ tags) when each component is first created in M1, then pinned.
 - (−) Spring Boot 4 and Java 25 are new: many tutorials still target Boot 3, and some APIs changed (modular starters, Jackson 3, Spring Security 7). Expect to rely on the official documentation.
 - (−) If a needed library is not ready for Boot 4, the fallback (Boot 3.5 + Java 21) is decided once, for all five services together.
 - (−) Independent POMs mean a small amount of duplicated build configuration.
+
+## Amendment, 2026-12-01: Spring Boot 4.2.x
+When this ADR was written, Boot 4.0.x was assumed to be the newest line. Checking start.spring.io on 2026-12-01 showed
+**4.2.0 as the current default** (4.1.3 and 4.0.10 also available), with Java 25 supported.
+
+- **Decision:** all five services use **Spring Boot 4.2.x** (latest patch) instead of 4.0.x. Nothing else in the table changes.
+- **Why:** the project is only starting, so there is no migration cost, and the newest line has the longest support window.
+- **Unchanged:** the fallback (Boot 3.5 + Java 21, all five services together) and every pinning rule above.
