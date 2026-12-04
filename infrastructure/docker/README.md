@@ -1,8 +1,45 @@
 # infrastructure/docker
 
-Docker-related files shared by the whole system: MySQL initialisation and Compose helpers.
-The `docker-compose.yml` itself lives in the repository root.
+Docker-related files shared by the whole system. The `docker-compose.yml` itself lives in the repository root.
 
 - **Rule:** images use explicit tags (for example `mysql:8.4`), never `latest` (see ADR-0004)
-- **Status:** placeholder. MySQL with a database and user per service is tracked in issue #8, and the full
-  `docker compose` stack in issue #11.
+- **Status:** MySQL with one database and user per service works (issue #8). The full `docker compose` stack (services, BFF, frontend) arrives in issue #11.
+
+## MySQL: one server, five databases
+One `mysql:8.4` container holds five databases: `auth_db`, `catalog_db`, `cart_db`, `order_db`, `payment_db`.
+Each service has its own user, and that user can only use its own database (`GRANT ALL ... ON <its_db>.*`).
+So a service cannot read another service's tables, even by mistake (ADR-0001). `ALL` on its own database is what
+Flyway needs to create and change tables.
+
+How the databases are created: `mysql/init-databases.sh` is mounted into `/docker-entrypoint-initdb.d/`. The official
+image runs it **once, on the first start with an empty data volume**. The script reads the `*_DB_NAME`, `*_DB_USER` and
+`*_DB_PASSWORD` variables, so no passwords are written in committed files.
+
+### Start it
+```bash
+cp .env.example .env        # then replace every "change-me" with your own value; .env is never committed
+docker compose up -d mysql
+docker compose ps           # wait until the status is "healthy"
+```
+Compose stops with a clear message if a required variable is missing.
+
+The container is published on `127.0.0.1` only (not on your network), so you can run a service from the IDE.
+Inside Compose, services reach it as `mysql:3306`. If port 3306 is already used by a MySQL installed on your machine,
+set `MYSQL_HOST_PORT=3307` (or any free port) in `.env`.
+
+### Check it
+```bash
+docker compose exec mysql mysql -uroot -p -e "SHOW DATABASES"
+```
+Type the root password when asked. You should see the five `*_db` databases. To check isolation, log in as one
+service user (for example `auth_user`) and run `USE catalog_db`. MySQL must answer `Access denied`.
+
+### Reset it
+The init script does not run again if the data volume already exists. So if you change a database name, user or
+password in `.env`, the old values stay in the volume. To start from scratch (this **deletes all database data**):
+```bash
+docker compose down -v
+docker compose up -d mysql
+```
+
+Not covered here: backups and production hardening (M8).
