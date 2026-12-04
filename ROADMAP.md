@@ -13,7 +13,7 @@ Status legend: ⬜ not started · 🟦 in progress · ✅ done
 ## M1 — Walking skeleton → v0.1.0 ⬜
 **Goal:** prove the whole architecture runs end to end before building any real feature.
 - [ ] Monorepo layout, README, `.gitignore`, `.env.example`, PR template
-- [ ] Five Spring Boot services (auth, catalog, cart, order, payment), each with its own database, Flyway baseline, `/health` endpoint and one test — **2/5 done: auth ✅ (#3), catalog ✅ (#4)**
+- [ ] Five Spring Boot services (auth, catalog, cart, order, payment), each with its own database, Flyway baseline, `/health` endpoint and one test — **3/5 done: auth ✅ (#3), catalog ✅ (#4), cart ✅ (#5)**
 - [ ] Node.js BFF that forwards a ping to each service
 - [ ] React shell page that shows each service's status
 - [ ] `docker compose up` starts everything
