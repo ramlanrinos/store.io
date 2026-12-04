@@ -78,6 +78,7 @@ flow → document → commit.
   listed in the PR (see `.github/pull_request_template.md`).
 - Commit message style: `type(scope): summary` (feat, fix, docs, test, chore, ci, refactor).
 - Explain each Git command and get approval before commits, pushes, merges or anything destructive (see section 1).
+- Every commit made with Claude's help ends with the trailer `Co-Authored-By: Claude <noreply@anthropic.com>` (after a blank line), so Claude is credited as a contributor. Do not rewrite already-pushed commits to add it.
 - Tag a release at the end of each milestone (`v0.1.0`, `v0.2.0` …) using semantic versioning.
 
 ## 7. Definition of done (per task and per milestone)
