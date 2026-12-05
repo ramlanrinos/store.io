@@ -3,7 +3,26 @@
 Docker-related files shared by the whole system. The `docker-compose.yml` itself lives in the repository root.
 
 - **Rule:** images use explicit tags (for example `mysql:8.4`), never `latest` (see ADR-0004)
-- **Status:** MySQL with one database and user per service works (issue #8). The full `docker compose` stack (services, BFF, frontend) arrives in issue #11.
+- **Status:** the full stack runs with one command (issue #11): MySQL, five services, the BFF and the frontend.
+
+## The full stack
+```bash
+cp .env.example .env        # replace every "change-me"
+docker compose up --build   # add -d to run in the background
+docker compose ps
+```
+```
+Browser → frontend (Nginx, published on port 8080) → /bff → bff → five services → mysql
+```
+- **Only `frontend` is public.** Nginx serves the React app and forwards `/bff/` to the BFF (`frontend/nginx.conf`).
+  The BFF and services have no published ports, so only Compose's private network can reach them.
+- **Startup order:** each service waits for MySQL to be healthy; the BFF waits for the five services to start and
+  has its own healthcheck; the frontend waits for the BFF to be healthy.
+- **No healthcheck on the Java services yet:** their runtime image has no `curl` or `wget`. The BFF reports each
+  service's real state at `/bff/status`, which is the check that matters. Revisit later (for example Actuator).
+- **Wiring:** each service gets `DB_URL`, `DB_USER`, `DB_PASSWORD` for its own database; the BFF gets the five
+  `*_URL` variables (`http://<name>-service:8080`).
+- Look at logs with `docker compose logs -f <service>`.
 
 ## MySQL: one server, five databases
 One `mysql:8.4` container holds five databases: `auth_db`, `catalog_db`, `cart_db`, `order_db`, `payment_db`.
