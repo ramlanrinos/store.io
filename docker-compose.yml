@@ -1,5 +1,13 @@
-# store.io local stack. Grows in M1 (#11) to include the services, BFF and frontend.
+# store.io local stack: MySQL, five Spring Boot services, the BFF and the frontend (Nginx).
+# Only the frontend is published to the network. MySQL is published on 127.0.0.1 only, for IDE work.
 name: store-io
+
+# Settings shared by the five Spring Boot services (YAML anchor, merged with <<: *spring-service)
+x-spring-service: &spring-service
+  restart: unless-stopped
+  depends_on:
+    mysql:
+      condition: service_healthy
 
 services:
   mysql:
@@ -36,6 +44,83 @@ services:
       timeout: 5s
       retries: 20
       start_period: 20s
+
+  auth-service:
+    <<: *spring-service
+    build: ./services/auth-service
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/${AUTH_DB_NAME}
+      DB_USER: ${AUTH_DB_USER}
+      DB_PASSWORD: ${AUTH_DB_PASSWORD}
+
+  catalog-service:
+    <<: *spring-service
+    build: ./services/catalog-service
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/${CATALOG_DB_NAME}
+      DB_USER: ${CATALOG_DB_USER}
+      DB_PASSWORD: ${CATALOG_DB_PASSWORD}
+
+  cart-service:
+    <<: *spring-service
+    build: ./services/cart-service
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/${CART_DB_NAME}
+      DB_USER: ${CART_DB_USER}
+      DB_PASSWORD: ${CART_DB_PASSWORD}
+
+  order-service:
+    <<: *spring-service
+    build: ./services/order-service
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/${ORDER_DB_NAME}
+      DB_USER: ${ORDER_DB_USER}
+      DB_PASSWORD: ${ORDER_DB_PASSWORD}
+
+  payment-service:
+    <<: *spring-service
+    build: ./services/payment-service
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/${PAYMENT_DB_NAME}
+      DB_USER: ${PAYMENT_DB_USER}
+      DB_PASSWORD: ${PAYMENT_DB_PASSWORD}
+
+  bff:
+    build: ./bff
+    restart: unless-stopped
+    environment:
+      AUTH_URL: http://auth-service:8080
+      CATALOG_URL: http://catalog-service:8080
+      CART_URL: http://cart-service:8080
+      ORDER_URL: http://order-service:8080
+      PAYMENT_URL: http://payment-service:8080
+    depends_on:
+      auth-service:
+        condition: service_started
+      catalog-service:
+        condition: service_started
+      cart-service:
+        condition: service_started
+      order-service:
+        condition: service_started
+      payment-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      bff:
+        condition: service_healthy
+    ports:
+      # The only public entry point. Nginx serves the React app and forwards /bff to the BFF.
+      - "${FRONTEND_PORT:-8080}:80"
 
 volumes:
   mysql_data:
