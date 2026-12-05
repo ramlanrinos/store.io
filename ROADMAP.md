@@ -14,7 +14,7 @@ Status legend: ⬜ not started · 🟦 in progress · ✅ done
 **Goal:** prove the whole architecture runs end to end before building any real feature.
 - [x] Monorepo layout, README, `.gitignore`, `.env.example`, PR template
 - [x] Five Spring Boot services (auth, catalog, cart, order, payment), each with its own database, Flyway baseline, `/health` endpoint and one test — **5/5 done** ✅
-- [ ] Node.js BFF that forwards a ping to each service
+- [x] Node.js BFF that forwards a ping to each service ✅
 - [ ] React shell page that shows each service's status
 - [ ] `docker compose up` starts everything
 - [ ] GitHub Actions: build and test on every pull request
