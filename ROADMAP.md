@@ -16,7 +16,7 @@ Status legend: ⬜ not started · 🟦 in progress · ✅ done
 - [x] Five Spring Boot services (auth, catalog, cart, order, payment), each with its own database, Flyway baseline, `/health` endpoint and one test — **5/5 done** ✅
 - [x] Node.js BFF that forwards a ping to each service ✅
 - [x] React shell page that shows each service's status ✅
-- [ ] `docker compose up` starts everything
+- [x] `docker compose up` starts everything ✅
 - [ ] GitHub Actions: build and test on every pull request
 
 **Not yet:** business features, authentication, caching, messaging.

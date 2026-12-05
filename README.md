@@ -4,7 +4,7 @@ A mobile-responsive e-commerce platform built as a **full-stack engineering and 
 It uses a microservices architecture with a Node.js backend-for-frontend (BFF), and is developed in small milestones,
 each ending in a working release.
 
-> Status: **planning** — see [ROADMAP.md](ROADMAP.md) for the current milestone.
+> Status: **Milestone 1 in progress** (walking skeleton) — see [ROADMAP.md](ROADMAP.md) for the current milestone.
 
 ## Architecture at a glance
 
@@ -23,8 +23,22 @@ The milestone in which each technology arrives is listed in [docs/ARCHITECTURE.m
 
 ## Run locally
 
-Not available yet. Milestone 1 delivers `docker compose up` for the whole system. This section will then list the
-prerequisites, the environment setup (copy `.env.example` to `.env`) and the URLs.
+Needs Docker with Compose v2. Nothing else (no Java or Node install) is needed to run the system.
+```bash
+cp .env.example .env        # then replace every "change-me" with your own value; .env is never committed
+docker compose up --build
+```
+The first build is slow (five Java images). When it settles:
+
+| What | URL |
+|---|---|
+| The app (System status page) | http://localhost:8080 |
+| Status as JSON | http://localhost:8080/bff/status |
+
+Only the frontend is published to the network; the BFF and the services are reachable only inside Compose.
+Stop with `docker compose down` (add `-v` to also delete the database data).
+Port 8080 or 3306 already used on your machine? Set `FRONTEND_PORT` or `MYSQL_HOST_PORT` in `.env`.
+More detail: [infrastructure/docker/README.md](infrastructure/docker/README.md).
 
 ## Documentation
 
