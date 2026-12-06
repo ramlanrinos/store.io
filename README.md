@@ -40,6 +40,15 @@ Stop with `docker compose down` (add `-v` to also delete the database data).
 Port 8080 or 3306 already used on your machine? Set `FRONTEND_PORT` or `MYSQL_HOST_PORT` in `.env`.
 More detail: [infrastructure/docker/README.md](infrastructure/docker/README.md).
 
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request and on every push to `main`:
+- each Spring Boot service: `./mvnw verify` (includes the Flyway test with Testcontainers)
+- BFF and frontend: typecheck, tests and build
+- a smoke test that runs `docker compose up --build` and waits until all five services are UP through the BFF
+
+A pull request is merged only when these checks are green.
+
 ## Documentation
 
 | Document | Purpose |
