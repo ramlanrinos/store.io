@@ -6,11 +6,11 @@ working MVP. Testing, security, CI and documentation apply to every milestone. A
 
 Status legend: ⬜ not started · 🟦 in progress · ✅ done
 
-**Current milestone: M1 — Walking skeleton (⬜ not started)**
+**Current milestone: M2 — Identity and roles (⬜ not started). M1 is done (v0.1.0).**
 
 ---
 
-## M1 — Walking skeleton → v0.1.0 ⬜
+## M1 — Walking skeleton → v0.1.0 ✅
 **Goal:** prove the whole architecture runs end to end before building any real feature.
 - [x] Monorepo layout, README, `.gitignore`, `.env.example`, PR template
 - [x] Five Spring Boot services (auth, catalog, cart, order, payment), each with its own database, Flyway baseline, `/health` endpoint and one test — **5/5 done** ✅

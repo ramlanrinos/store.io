@@ -1,6 +1,6 @@
 # ADR-0003: One React app with role-based routing
 
-- **Status:** Proposed (becomes Accepted on approval)
+- **Status:** Accepted
 - **Date:** 2026-12
 
 ## Context

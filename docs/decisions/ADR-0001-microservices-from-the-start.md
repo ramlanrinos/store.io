@@ -1,6 +1,6 @@
 # ADR-0001: Microservices from the start
 
-- **Status:** Proposed (becomes Accepted on approval)
+- **Status:** Accepted
 - **Date:** 2026-12
 
 ## Context
