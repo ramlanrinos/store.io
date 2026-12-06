@@ -1,6 +1,6 @@
 # ADR-0002: Node.js BFF owns the session and aggregation
 
-- **Status:** Proposed (becomes Accepted on approval)
+- **Status:** Accepted
 - **Date:** 2026-12
 
 ## Context
