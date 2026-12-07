@@ -11,7 +11,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
-/** Starts a real MySQL 8.4 in Docker and checks that Flyway applied the baseline migration. */
+/** Starts a real MySQL 8.4 in Docker and checks that Flyway applied the migrations. */
 @SpringBootTest
 @Testcontainers
 class FlywayMigrationTest {
@@ -27,6 +27,14 @@ class FlywayMigrationTest {
     void baselineMigrationIsApplied() {
         Integer applied = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '1' AND success = 1",
+                Integer.class);
+        assertThat(applied).isEqualTo(1);
+    }
+
+    @Test
+    void usersMigrationIsApplied() {
+        Integer applied = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '2' AND success = 1",
                 Integer.class);
         assertThat(applied).isEqualTo(1);
     }
