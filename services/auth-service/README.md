@@ -4,7 +4,7 @@ Registration, login, JWTs and roles (real features arrive in M2).
 
 - **Stack:** Java 25 (JDK), Spring Boot 4.2, Maven Wrapper (see ADR-0004)
 - **Owns:** `auth_db`
-- **Status:** registration (#32), login with a signed access token (#33), refresh and logout (#34), the seeded first admin (#35), and token verification with an ADMIN guard (#36) work. The BFF, frontend and extra tests follow in the next M2 tasks. This service is also the template for the other four.
+- **Status:** registration (#32), login with a signed access token (#33), refresh and logout (#34), the seeded first admin (#35), token verification with an ADMIN guard (#36) and the OpenAPI/Swagger documentation (#39) work. This service is also the template for the other four.
 
 ## Endpoint
 | Method | Path | Response |
@@ -58,6 +58,17 @@ curl -i -X POST http://localhost:8080/api/v1/auth/logout \
 - Unknown, expired and revoked tokens all give the same `401`. Logout revokes one token only (other devices stay
   logged in) and can be repeated safely.
 - Expired rows are not deleted yet (a cleanup job is a backlog item).
+
+## API documentation
+The service describes itself with OpenAPI (springdoc-openapi 3.0.3):
+- `GET /v3/api-docs`: the OpenAPI JSON.
+- `GET /swagger-ui.html`: Swagger UI. Log in with `POST /api/v1/auth/login`, press **Authorize** and paste the
+  `accessToken` to try `/me` and the admin endpoint.
+
+Both are public: they describe the API and expose no data, and every endpoint still enforces its own rules. The service is
+not reachable from the internet (only Nginx is, and it does not forward these paths). To switch them off, set
+`springdoc.swagger-ui.enabled=false` and `springdoc.api-docs.enabled=false`. A test fails if a controller endpoint is
+missing from the documentation.
 
 ## Access control
 Every request needs a valid access token (`Authorization: Bearer ...`) **except** `/health` and
