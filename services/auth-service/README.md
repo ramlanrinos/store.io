@@ -4,7 +4,7 @@ Registration, login, JWTs and roles (real features arrive in M2).
 
 - **Stack:** Java 25 (JDK), Spring Boot 4.2, Maven Wrapper (see ADR-0004)
 - **Owns:** `auth_db`
-- **Status:** registration (#32), login with a signed access token (#33), refresh and logout (#34), and the seeded first admin (#35) work. Role and role enforcement follow in the next M2 tasks. This service is also the template for the other four.
+- **Status:** registration (#32), login with a signed access token (#33), refresh and logout (#34), the seeded first admin (#35), and token verification with an ADMIN guard (#36) work. The BFF, frontend and extra tests follow in the next M2 tasks. This service is also the template for the other four.
 
 ## Endpoint
 | Method | Path | Response |
@@ -14,6 +14,8 @@ Registration, login, JWTs and roles (real features arrive in M2).
 | POST | `/api/v1/auth/login` | `200 {"accessToken","tokenType":"Bearer","expiresIn":900,"refreshToken"}` |
 | POST | `/api/v1/auth/refresh` | `200` same body as login, `401` if the token is invalid |
 | POST | `/api/v1/auth/logout` | `204` (always, even for an unknown token) |
+| GET | `/api/v1/auth/me` | `200 {"id","role"}`, any signed-in user (`Authorization: Bearer <access token>`) |
+| GET | `/api/v1/admin/ping` | `200 {"status":"ok"}`, **ADMIN only** (a guard check, replaced by real admin APIs later) |
 
 ### Register
 ```bash
@@ -56,6 +58,19 @@ curl -i -X POST http://localhost:8080/api/v1/auth/logout \
 - Unknown, expired and revoked tokens all give the same `401`. Logout revokes one token only (other devices stay
   logged in) and can be repeated safely.
 - Expired rows are not deleted yet (a cleanup job is a backlog item).
+
+## Access control
+Every request needs a valid access token (`Authorization: Bearer ...`) **except** `/health` and
+`POST /api/v1/auth/register|login|refresh|logout`. Anything not listed is closed by default.
+`/api/v1/admin/**` additionally needs the `ADMIN` role.
+- The token is verified with the **public key** (RS256 only, expiry, issuer `store.io-auth`). The `role` claim becomes
+  the authority `ROLE_CUSTOMER` or `ROLE_ADMIN`. A token without a `role` gets no rights.
+- **401** (RFC 7807, `WWW-Authenticate: Bearer`): no token, malformed, expired, wrong signature, wrong issuer, unsigned
+  (`alg: none`), or a refresh token used as an access token. **403**: a valid token with the wrong role, for example a
+  customer calling `/api/v1/admin/**`. The messages are fixed and never say why a token was rejected.
+- The service is stateless (no session, no cookie), so CSRF protection is off here. The BFF owns the cookie and does
+  the Origin check (ADR-0006).
+- Other services will copy this setup (public key only) when they get real APIs.
 
 ## First admin
 Registration only creates `CUSTOMER`s, so the first `ADMIN` is created at start-up from two optional settings
