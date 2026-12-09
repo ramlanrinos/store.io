@@ -45,4 +45,12 @@ class FlywayMigrationTest {
                 Integer.class);
         assertThat(applied).isEqualTo(1);
     }
+
+    @Test
+    void refreshTokensMigrationIsApplied() {
+        Integer applied = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '3' AND success = 1",
+                Integer.class);
+        assertThat(applied).isEqualTo(1);
+    }
 }

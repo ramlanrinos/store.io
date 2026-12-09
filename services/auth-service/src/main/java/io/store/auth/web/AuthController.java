@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import io.store.auth.token.TokenService;
+import io.store.auth.token.RefreshTokenService;
 import io.store.auth.user.UserService;
 import jakarta.validation.Valid;
 
@@ -16,11 +16,11 @@ import jakarta.validation.Valid;
 public class AuthController {
 
     private final UserService userService;
-    private final TokenService tokenService;
+    private final RefreshTokenService refreshTokenService;
 
-    public AuthController(UserService userService, TokenService tokenService) {
+    public AuthController(UserService userService, RefreshTokenService refreshTokenService) {
         this.userService = userService;
-        this.tokenService = tokenService;
+        this.refreshTokenService = refreshTokenService;
     }
 
     @PostMapping("/register")
@@ -32,6 +32,17 @@ public class AuthController {
     @PostMapping("/login")
     public TokenResponse login(@Valid @RequestBody LoginRequest request) {
         var user = userService.authenticate(request.email(), request.password());
-        return TokenResponse.from(tokenService.issueAccessToken(user));
+        return TokenResponse.from(refreshTokenService.issueFor(user));
+    }
+
+    @PostMapping("/refresh")
+    public TokenResponse refresh(@Valid @RequestBody RefreshRequest request) {
+        return TokenResponse.from(refreshTokenService.rotate(request.refreshToken()));
+    }
+
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout(@Valid @RequestBody RefreshRequest request) {
+        refreshTokenService.revoke(request.refreshToken());
     }
 }

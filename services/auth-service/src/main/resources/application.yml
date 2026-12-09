@@ -20,3 +20,4 @@ jwt:
   public-key: ${JWT_PUBLIC_KEY}
   issuer: store.io-auth
   access-token-ttl: PT15M
+  refresh-token-ttl: P7D

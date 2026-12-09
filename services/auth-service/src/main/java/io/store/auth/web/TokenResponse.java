@@ -1,11 +1,12 @@
 package io.store.auth.web;
 
-import io.store.auth.token.AccessToken;
+import io.store.auth.token.IssuedTokens;
 
-/** Login result. A refresh token field is added in the next task. */
-public record TokenResponse(String accessToken, String tokenType, long expiresIn) {
+/** Result of login and refresh. */
+public record TokenResponse(String accessToken, String tokenType, long expiresIn, String refreshToken) {
 
-    public static TokenResponse from(AccessToken token) {
-        return new TokenResponse(token.value(), "Bearer", token.expiresInSeconds());
+    public static TokenResponse from(IssuedTokens tokens) {
+        return new TokenResponse(tokens.accessToken().value(), "Bearer", tokens.accessToken().expiresInSeconds(),
+                tokens.refreshToken());
     }
 }
