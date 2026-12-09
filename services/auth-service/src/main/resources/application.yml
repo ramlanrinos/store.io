@@ -13,3 +13,10 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+
+jwt:
+  # Base64 of a PEM key, on one line (see README). No defaults on purpose: the service refuses to start without them.
+  private-key: ${JWT_PRIVATE_KEY}
+  public-key: ${JWT_PUBLIC_KEY}
+  issuer: store.io-auth
+  access-token-ttl: PT15M

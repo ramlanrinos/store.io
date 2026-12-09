@@ -4,9 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,7 +23,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 class UserServiceTest {
 
     private UserRepository users;
-    private final PasswordEncoder encoder = new BCryptPasswordEncoder();
+    private final PasswordEncoder encoder = spy(new BCryptPasswordEncoder());
     private UserService service;
 
     @BeforeEach
@@ -53,5 +59,38 @@ class UserServiceTest {
 
         assertThatThrownBy(() -> service.registerCustomer("bob@example.com", "secret123"))
                 .isInstanceOf(EmailAlreadyUsedException.class);
+    }
+
+    @Test
+    void authenticatesWithTheRightPasswordIgnoringEmailCase() {
+        User stored = new User("alice@example.com", encoder.encode("secret123"), Role.CUSTOMER);
+        when(users.findByEmail("alice@example.com")).thenReturn(Optional.of(stored));
+
+        assertThat(service.authenticate("Alice@Example.com", "secret123")).isSameAs(stored);
+    }
+
+    @Test
+    void wrongPasswordIsRejected() {
+        User stored = new User("alice@example.com", encoder.encode("secret123"), Role.CUSTOMER);
+        when(users.findByEmail("alice@example.com")).thenReturn(Optional.of(stored));
+
+        assertThatThrownBy(() -> service.authenticate("alice@example.com", "wrong-pass1"))
+                .isInstanceOf(InvalidCredentialsException.class);
+    }
+
+    @Test
+    void unknownEmailStillRunsAPasswordCheckSoTimingDoesNotLeak() {
+        when(users.findByEmail("nobody@example.com")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.authenticate("nobody@example.com", "secret123"))
+                .isInstanceOf(InvalidCredentialsException.class);
+        verify(encoder, times(1)).matches(eq("secret123"), anyString());
+    }
+
+    @Test
+    void aPasswordOverTheBcryptLimitIsRejectedWithoutHashing() {
+        assertThatThrownBy(() -> service.authenticate("alice@example.com", "x".repeat(73)))
+                .isInstanceOf(InvalidCredentialsException.class);
+        verify(encoder, never()).matches(anyString(), anyString());
     }
 }

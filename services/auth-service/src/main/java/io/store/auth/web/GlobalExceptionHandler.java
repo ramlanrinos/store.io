@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import io.store.auth.user.EmailAlreadyUsedException;
+import io.store.auth.user.InvalidCredentialsException;
 
 /** Turns exceptions into RFC 7807 problem details (application/problem+json). */
 @RestControllerAdvice
@@ -40,6 +41,13 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleEmailTaken(EmailAlreadyUsedException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         problem.setTitle("Email already registered");
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidCredentialsException.class)
+    public ProblemDetail handleInvalidCredentials(InvalidCredentialsException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
+        problem.setTitle("Invalid credentials");
         return problem;
     }
 }

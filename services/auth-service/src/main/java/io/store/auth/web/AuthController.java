@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import io.store.auth.token.TokenService;
 import io.store.auth.user.UserService;
 import jakarta.validation.Valid;
 
@@ -15,14 +16,22 @@ import jakarta.validation.Valid;
 public class AuthController {
 
     private final UserService userService;
+    private final TokenService tokenService;
 
-    public AuthController(UserService userService) {
+    public AuthController(UserService userService, TokenService tokenService) {
         this.userService = userService;
+        this.tokenService = tokenService;
     }
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
     public UserResponse register(@Valid @RequestBody RegisterRequest request) {
         return UserResponse.from(userService.registerCustomer(request.email(), request.password()));
+    }
+
+    @PostMapping("/login")
+    public TokenResponse login(@Valid @RequestBody LoginRequest request) {
+        var user = userService.authenticate(request.email(), request.password());
+        return TokenResponse.from(tokenService.issueAccessToken(user));
     }
 }
