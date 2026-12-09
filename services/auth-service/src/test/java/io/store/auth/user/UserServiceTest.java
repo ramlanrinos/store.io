@@ -93,4 +93,26 @@ class UserServiceTest {
                 .isInstanceOf(InvalidCredentialsException.class);
         verify(encoder, never()).matches(anyString(), anyString());
     }
+
+    @Test
+    void createAdminIfAbsentCreatesAnAdminWithLowerCaseEmail() {
+        boolean created = service.createAdminIfAbsent("Admin@Example.com", "adminpass1");
+
+        assertThat(created).isTrue();
+        org.mockito.ArgumentCaptor<User> saved = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(users).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getRole()).isEqualTo(Role.ADMIN);
+        assertThat(saved.getValue().getEmail()).isEqualTo("admin@example.com");
+        assertThat(saved.getValue().getPasswordHash()).isNotEqualTo("adminpass1");
+    }
+
+    @Test
+    void createAdminIfAbsentLeavesAnExistingUserAlone() {
+        when(users.existsByEmail("admin@example.com")).thenReturn(true);
+
+        boolean created = service.createAdminIfAbsent("admin@example.com", "adminpass1");
+
+        assertThat(created).isFalse();
+        verify(users, never()).saveAndFlush(any(User.class));
+    }
 }

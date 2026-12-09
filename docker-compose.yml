@@ -54,6 +54,9 @@ services:
       DB_PASSWORD: ${AUTH_DB_PASSWORD}
       JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:?Set JWT_PRIVATE_KEY in .env (see services/auth-service/README.md)}
       JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?Set JWT_PUBLIC_KEY in .env (see services/auth-service/README.md)}
+      # Optional first admin (set both or neither, see services/auth-service/README.md)
+      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
 
   catalog-service:
     <<: *spring-service

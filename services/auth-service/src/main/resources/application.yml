@@ -21,3 +21,9 @@ jwt:
   issuer: store.io-auth
   access-token-ttl: PT15M
   refresh-token-ttl: P7D
+
+app:
+  initial-admin:
+    # Optional first admin (see README). Both empty = no seed. Set both, or neither.
+    email: ${INITIAL_ADMIN_EMAIL:}
+    password: ${INITIAL_ADMIN_PASSWORD:}

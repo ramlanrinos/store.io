@@ -4,7 +4,7 @@ Registration, login, JWTs and roles (real features arrive in M2).
 
 - **Stack:** Java 25 (JDK), Spring Boot 4.2, Maven Wrapper (see ADR-0004)
 - **Owns:** `auth_db`
-- **Status:** registration (#32), login with a signed access token (#33), and refresh and logout (#34) work. The admin seed and role enforcement follow in the next M2 tasks. This service is also the template for the other four.
+- **Status:** registration (#32), login with a signed access token (#33), refresh and logout (#34), and the seeded first admin (#35) work. Role and role enforcement follow in the next M2 tasks. This service is also the template for the other four.
 
 ## Endpoint
 | Method | Path | Response |
@@ -57,6 +57,15 @@ curl -i -X POST http://localhost:8080/api/v1/auth/logout \
   logged in) and can be repeated safely.
 - Expired rows are not deleted yet (a cleanup job is a backlog item).
 
+## First admin
+Registration only creates `CUSTOMER`s, so the first `ADMIN` is created at start-up from two optional settings
+(`INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_PASSWORD`, see `.env.example`).
+- Set both or neither. Only one set, an invalid email or a password that breaks the registration rules **stops the
+  service from starting** (the message never contains the password).
+- If no user has that email, an `ADMIN` is created. If a user with that email already exists, **nothing changes**:
+  no password reset and no promotion. So restarts are safe, and changing the variable later does not reset the admin.
+- Without the seed, the emergency route is a manual database edit. Promoting users from the admin page comes in M6.
+
 ## JWT keys
 The service refuses to start without two keys. Each is the **base64 of a PEM key on one line**: the private key
 (PKCS#8) signs tokens, the public key (X.509) verifies them. The keys must be RSA, at least 2048 bits.
@@ -84,6 +93,8 @@ If `.env` already has `JWT_*=change-me` lines from `.env.example`, delete those 
 | `JWT_PRIVATE_KEY` | base64 of the PKCS#8 PEM private key (signs tokens) | none (required) |
 | `JWT_PUBLIC_KEY` | base64 of the X.509 PEM public key (verifies tokens) | none (required) |
 | `jwt.refresh-token-ttl` (application.yml) | refresh token lifetime | `P7D` (7 days) |
+| `INITIAL_ADMIN_EMAIL` | email of the first admin (optional, set with the password) | empty (no seed) |
+| `INITIAL_ADMIN_PASSWORD` | password of the first admin (optional) | empty (no seed) |
 | `SERVER_PORT` | HTTP port | `8080` |
 
 ## Build and test
