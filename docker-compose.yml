@@ -99,6 +99,8 @@ services:
       CART_URL: http://cart-service:8080
       ORDER_URL: http://order-service:8080
       PAYMENT_URL: http://payment-service:8080
+      # The origin browsers use. The BFF only accepts state-changing requests that come from it (CSRF check).
+      PUBLIC_ORIGIN: http://localhost:${FRONTEND_PORT:-8080}
     depends_on:
       auth-service:
         condition: service_started

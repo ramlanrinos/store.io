@@ -5,7 +5,7 @@ The Node.js backend-for-frontend (see ADR-0002). It is the only backend the brow
 - **Stack:** Node.js 24 (LTS), TypeScript 5 (strict), Express 5, npm, Vitest (see ADR-0004)
 - **Owns:** the browser session (HttpOnly cookie, from M2), aggregation of data from several services, response shaping
 - **Does not own:** business logic and data storage. Those belong to the Spring Boot services.
-- **Status:** skeleton (issue #9). It starts and reports the health of the five services. No sessions or login yet.
+- **Status:** health/status (issue #9) and session routes: register, login, me, logout (issue #37). The browser holds only an HttpOnly cookie; tokens stay in the BFF.
 
 ## Endpoints
 | Method | Path | Response |
@@ -13,9 +13,27 @@ The Node.js backend-for-frontend (see ADR-0002). It is the only backend the brow
 | GET | `/health` | `{"service":"bff","status":"UP"}` |
 | GET | `/bff/status` | `{"services":{"auth":"UP","catalog":"UP","cart":"UP","order":"UP","payment":"DOWN"}}` |
 
+| POST | `/bff/auth/register` | Forwards email and password to Auth. `201` with the new user, or Auth's error. No login. |
+| POST | `/bff/auth/login` | Creates a session and sets the `sid` cookie. Body: `{"id","role"}`. Never returns tokens. |
+| GET | `/bff/auth/me` | `{"id","role"}` of the session. `401` without a valid session. |
+| POST | `/bff/auth/logout` | Revokes the refresh token in Auth, deletes the session, clears the cookie. Always `204`. |
+| GET | `/bff/admin/ping` | Role guard demo: `200` for ADMIN, `403` for CUSTOMER, `401` without a session. |
+
 `/bff/status` calls `GET /health` on each service in parallel. A service that is unreachable, slow (timeout), or does
 not answer `{"status":"UP"}` is reported as `DOWN`. One bad service never breaks the others. Unknown paths and
 unexpected errors return RFC 7807 problem details.
+
+## Sessions and protection (ADR-0006)
+- **Session:** a random 256-bit id in the `sid` cookie (`HttpOnly; SameSite=Lax; Path=/`, plus `Secure` when
+  `COOKIE_SECURE=true`). The store keeps `{access token, refresh token, user id, role}` in memory, so a BFF restart
+  logs everyone out (Redis in M7). Idle timeout 30 min, absolute timeout 8 h.
+- **Refresh:** if the access token expires in under 60 s, the BFF refreshes it before the request. Parallel requests
+  share one refresh, because Auth rotates refresh tokens and treats a reused one as theft.
+- **CSRF:** POST, PUT, PATCH and DELETE need an `Origin` equal to `PUBLIC_ORIGIN` and `Content-Type: application/json`
+  (`403` otherwise). This adds to `SameSite=Lax`.
+- **Rate limit:** login and register, per client IP (`RATE_LIMIT_MAX` per minute, then `429`). The BFF trusts one proxy
+  hop (Nginx) for the client IP.
+- **Roles:** `/bff/admin/*` needs role ADMIN in the session; Auth checks the role again on its own.
 
 ## Configuration (environment variables)
 | Variable | Meaning | Default |
@@ -23,6 +41,10 @@ unexpected errors return RFC 7807 problem details.
 | `AUTH_URL`, `CATALOG_URL`, `CART_URL`, `ORDER_URL`, `PAYMENT_URL` | base URL of each service, e.g. `http://localhost:8081` | none (required, the BFF refuses to start without them) |
 | `PORT` | HTTP port | `3000` |
 | `PING_TIMEOUT_MS` | timeout per service ping | `2000` |
+| `PUBLIC_ORIGIN` | the origin browsers use (Nginx); the CSRF check compares `Origin` with it | `http://localhost:8080` |
+| `COOKIE_SECURE` | `true` adds `Secure` to the cookie (needs HTTPS, M8) | `false` |
+| `SESSION_IDLE_MINUTES`, `SESSION_ABSOLUTE_HOURS` | session timeouts | `30`, `8` |
+| `RATE_LIMIT_MAX` | login/register requests per IP per minute | `10` |
 
 ## Run and test
 Needs Node 24 (`.nvmrc`; with nvm run `nvm use`).
