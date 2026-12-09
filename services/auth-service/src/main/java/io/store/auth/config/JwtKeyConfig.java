@@ -26,7 +26,7 @@ import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 
 /** Loads the RSA key pair and builds the JWT encoder (signing) and decoder (verifying). Fails fast on bad keys. */
 @Configuration
-@EnableConfigurationProperties(JwtProperties.class)
+@EnableConfigurationProperties({ JwtProperties.class, AdminProperties.class })
 public class JwtKeyConfig {
 
     private static final int MIN_KEY_BITS = 2048;

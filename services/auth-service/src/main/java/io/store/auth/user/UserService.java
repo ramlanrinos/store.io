@@ -26,11 +26,29 @@ public class UserService {
     /** Public registration. The role is always CUSTOMER; it is never taken from the request. */
     @Transactional
     public User registerCustomer(String email, String rawPassword) {
+        return create(email, rawPassword, Role.CUSTOMER);
+    }
+
+    /**
+     * Creates an ADMIN unless a user with this email already exists. An existing account is never changed or
+     * promoted. Used only by the start-up seed. Returns true if an admin was created.
+     */
+    @Transactional
+    public boolean createAdminIfAbsent(String email, String rawPassword) {
+        try {
+            create(email, rawPassword, Role.ADMIN);
+            return true;
+        } catch (EmailAlreadyUsedException e) {
+            return false;
+        }
+    }
+
+    private User create(String email, String rawPassword, Role role) {
         String normalizedEmail = email.toLowerCase(Locale.ROOT);
         if (users.existsByEmail(normalizedEmail)) {
             throw new EmailAlreadyUsedException();
         }
-        User user = new User(normalizedEmail, passwordEncoder.encode(rawPassword), Role.CUSTOMER);
+        User user = new User(normalizedEmail, passwordEncoder.encode(rawPassword), role);
         try {
             // Flush now so the unique index reports a concurrent duplicate here, not at commit time.
             return users.saveAndFlush(user);
