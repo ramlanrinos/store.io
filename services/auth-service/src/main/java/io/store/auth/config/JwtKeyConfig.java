@@ -74,7 +74,7 @@ public class JwtKeyConfig {
         return new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(jwk)));
     }
 
-    /** Verifies signature (RS256 only), expiry and issuer. Used by tests now and by the role guard in a later task. */
+    /** Verifies signature (RS256 only), expiry and issuer. Used by the resource server (see SecurityConfig). */
     @Bean
     public JwtDecoder jwtDecoder(RSAPublicKey jwtPublicKey) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(jwtPublicKey)
