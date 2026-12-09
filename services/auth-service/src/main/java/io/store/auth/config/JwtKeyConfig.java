@@ -13,7 +13,11 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
@@ -74,15 +78,29 @@ public class JwtKeyConfig {
         return new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(jwk)));
     }
 
-    /** Verifies signature (RS256 only), expiry and issuer. Used by the resource server (see SecurityConfig). */
+    /**
+     * Verifies signature (RS256 only), expiry and issuer, and requires an expiry to exist.
+     * Used by the resource server (see SecurityConfig).
+     */
     @Bean
     public JwtDecoder jwtDecoder(RSAPublicKey jwtPublicKey) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(jwtPublicKey)
                 .signatureAlgorithm(SignatureAlgorithm.RS256)
                 .build();
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-                JwtValidators.createDefaultWithIssuer(properties.issuer())));
+                JwtValidators.createDefaultWithIssuer(properties.issuer()), requireExpiry()));
         return decoder;
+    }
+
+    /**
+     * The default timestamp check only rejects an "exp" that is in the past; a token with no "exp" at all would
+     * pass and never expire. We always set "exp", so a token without one is not ours and is refused.
+     */
+    private static OAuth2TokenValidator<Jwt> requireExpiry() {
+        OAuth2Error error = new OAuth2Error("invalid_token", "The token has no expiry", null);
+        return jwt -> jwt.getExpiresAt() == null
+                ? OAuth2TokenValidatorResult.failure(error)
+                : OAuth2TokenValidatorResult.success();
     }
 
     private static byte[] decode(String name, String base64) {
