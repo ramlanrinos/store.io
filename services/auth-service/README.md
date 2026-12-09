@@ -4,13 +4,14 @@ Registration, login, JWTs and roles (real features arrive in M2).
 
 - **Stack:** Java 25 (JDK), Spring Boot 4.2, Maven Wrapper (see ADR-0004)
 - **Owns:** `auth_db`
-- **Status:** registration works (issue #32). Login, tokens and roles enforcement follow in the next M2 tasks. This service is also the template for the other four.
+- **Status:** registration (#32) and login with a signed access token (#33) work. Refresh, logout, the admin seed and role enforcement follow in the next M2 tasks. This service is also the template for the other four.
 
 ## Endpoint
 | Method | Path | Response |
 |---|---|---|
 | GET | `/health` | `{"service":"auth-service","status":"UP"}` |
 | POST | `/api/v1/auth/register` | `201 {"id","email","role":"CUSTOMER"}` |
+| POST | `/api/v1/auth/login` | `200 {"accessToken","tokenType":"Bearer","expiresIn":900}` |
 
 ### Register
 ```bash
@@ -26,6 +27,31 @@ curl -i -X POST http://localhost:8080/api/v1/auth/register \
   email is already registered. The response never contains the password or its hash.
 - A duplicate email reveals that the address is registered. This is accepted for now; the BFF rate limit reduces abuse.
 
+### Login
+```bash
+curl -s -X POST http://localhost:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"alice@example.com","password":"secret123"}'
+```
+- The access token is a JWT signed with **RS256**, valid **15 minutes** (ADR-0005). Claims: `iss` = `store.io-auth`,
+  `sub` = user id, `role`, `iat`, `exp`, `jti`. It holds no email and no personal data.
+- Wrong email and wrong password give the **same** `401` message. For an unknown email the service still runs a
+  BCrypt check, so the response time does not reveal whether an email is registered.
+- `iss` is not a URL: read it with `getClaimAsString("iss")`, because `Jwt.getIssuer()` expects a URL.
+- A refresh token is added in the next task.
+
+## JWT keys
+The service refuses to start without two keys. Each is the **base64 of a PEM key on one line**: the private key
+(PKCS#8) signs tokens, the public key (X.509) verifies them. The keys must be RSA, at least 2048 bits.
+Generate your own pair and append it to your local `.env` (nothing is written to disk besides `.env`):
+```bash
+KEY=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048)
+echo "JWT_PRIVATE_KEY=$(echo "$KEY" | base64 -w0)" >> .env
+echo "JWT_PUBLIC_KEY=$(echo "$KEY" | openssl pkey -pubout | base64 -w0)" >> .env
+```
+If `.env` already has `JWT_*=change-me` lines from `.env.example`, delete those two lines first.
+**Never commit or paste the private key.** Tests generate a throwaway pair in memory, and CI generates one per run.
+
 ## Database
 `V2__users.sql` creates `users` (UUID id, unique lower-case email, BCrypt `password_hash`, `role` column limited to
 `CUSTOMER` or `ADMIN`, `created_at`). One user has one role, so a column is used instead of a roles table.
@@ -36,6 +62,8 @@ curl -i -X POST http://localhost:8080/api/v1/auth/register \
 | `DB_URL` | JDBC URL, e.g. `jdbc:mysql://localhost:3306/auth_db` | none (required) |
 | `DB_USER` | database user | none (required) |
 | `DB_PASSWORD` | database password | none (required) |
+| `JWT_PRIVATE_KEY` | base64 of the PKCS#8 PEM private key (signs tokens) | none (required) |
+| `JWT_PUBLIC_KEY` | base64 of the X.509 PEM public key (verifies tokens) | none (required) |
 | `SERVER_PORT` | HTTP port | `8080` |
 
 ## Build and test
