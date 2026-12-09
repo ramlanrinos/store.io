@@ -52,6 +52,8 @@ services:
       DB_URL: jdbc:mysql://mysql:3306/${AUTH_DB_NAME}
       DB_USER: ${AUTH_DB_USER}
       DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:?Set JWT_PRIVATE_KEY in .env (see services/auth-service/README.md)}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?Set JWT_PUBLIC_KEY in .env (see services/auth-service/README.md)}
 
   catalog-service:
     <<: *spring-service
