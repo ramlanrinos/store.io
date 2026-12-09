@@ -4,14 +4,16 @@ Registration, login, JWTs and roles (real features arrive in M2).
 
 - **Stack:** Java 25 (JDK), Spring Boot 4.2, Maven Wrapper (see ADR-0004)
 - **Owns:** `auth_db`
-- **Status:** registration (#32) and login with a signed access token (#33) work. Refresh, logout, the admin seed and role enforcement follow in the next M2 tasks. This service is also the template for the other four.
+- **Status:** registration (#32), login with a signed access token (#33), and refresh and logout (#34) work. The admin seed and role enforcement follow in the next M2 tasks. This service is also the template for the other four.
 
 ## Endpoint
 | Method | Path | Response |
 |---|---|---|
 | GET | `/health` | `{"service":"auth-service","status":"UP"}` |
 | POST | `/api/v1/auth/register` | `201 {"id","email","role":"CUSTOMER"}` |
-| POST | `/api/v1/auth/login` | `200 {"accessToken","tokenType":"Bearer","expiresIn":900}` |
+| POST | `/api/v1/auth/login` | `200 {"accessToken","tokenType":"Bearer","expiresIn":900,"refreshToken"}` |
+| POST | `/api/v1/auth/refresh` | `200` same body as login, `401` if the token is invalid |
+| POST | `/api/v1/auth/logout` | `204` (always, even for an unknown token) |
 
 ### Register
 ```bash
@@ -38,7 +40,22 @@ curl -s -X POST http://localhost:8080/api/v1/auth/login \
 - Wrong email and wrong password give the **same** `401` message. For an unknown email the service still runs a
   BCrypt check, so the response time does not reveal whether an email is registered.
 - `iss` is not a URL: read it with `getClaimAsString("iss")`, because `Jwt.getIssuer()` expects a URL.
-- A refresh token is added in the next task.
+
+### Refresh and logout
+```bash
+curl -s -X POST http://localhost:8080/api/v1/auth/refresh \
+  -H 'Content-Type: application/json' -d '{"refreshToken":"<token from login>"}'
+curl -i -X POST http://localhost:8080/api/v1/auth/logout \
+  -H 'Content-Type: application/json' -d '{"refreshToken":"<token>"}'
+```
+- The refresh token is a random **opaque** string (32 random bytes, base64url), valid **7 days**. It is not a JWT.
+  The database stores only its **SHA-256 hash**, so a database leak does not leak usable tokens.
+- **Rotation:** each refresh revokes the old token and returns a new access token and a new refresh token.
+- **Reuse detection:** presenting an already used token means it may have been stolen, so **all** refresh tokens of
+  that user are revoked and the call returns `401`. Other users are not affected.
+- Unknown, expired and revoked tokens all give the same `401`. Logout revokes one token only (other devices stay
+  logged in) and can be repeated safely.
+- Expired rows are not deleted yet (a cleanup job is a backlog item).
 
 ## JWT keys
 The service refuses to start without two keys. Each is the **base64 of a PEM key on one line**: the private key
@@ -55,6 +72,8 @@ If `.env` already has `JWT_*=change-me` lines from `.env.example`, delete those 
 ## Database
 `V2__users.sql` creates `users` (UUID id, unique lower-case email, BCrypt `password_hash`, `role` column limited to
 `CUSTOMER` or `ADMIN`, `created_at`). One user has one role, so a column is used instead of a roles table.
+`V3__refresh_tokens.sql` creates `refresh_tokens` (UUID id, `user_id` foreign key with `ON DELETE CASCADE`, unique
+`token_hash` CHAR(64), `expires_at`, `created_at`, nullable `revoked_at`).
 
 ## Configuration (environment variables)
 | Variable | Meaning | Default |
@@ -64,6 +83,7 @@ If `.env` already has `JWT_*=change-me` lines from `.env.example`, delete those 
 | `DB_PASSWORD` | database password | none (required) |
 | `JWT_PRIVATE_KEY` | base64 of the PKCS#8 PEM private key (signs tokens) | none (required) |
 | `JWT_PUBLIC_KEY` | base64 of the X.509 PEM public key (verifies tokens) | none (required) |
+| `jwt.refresh-token-ttl` (application.yml) | refresh token lifetime | `P7D` (7 days) |
 | `SERVER_PORT` | HTTP port | `8080` |
 
 ## Build and test
