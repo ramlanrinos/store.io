@@ -1,15 +1,28 @@
 # catalog-service
 
-Categories, products, prices and stock (real features arrive in M3).
+Categories, products, prices and stock.
 
 - **Stack:** Java 25 (JDK), Spring Boot 4.2, Maven Wrapper (see ADR-0004)
 - **Owns:** `catalog_db`
-- **Status:** skeleton (issue #4). It starts, serves `GET /health`, and applies a baseline Flyway migration. It was copied from the auth-service skeleton.
+- **Status:** M3 in progress. It serves `GET /health`, has the catalog schema and a demo catalog of 100 products. The product API comes next (see `ROADMAP.md`).
 
 ## Endpoint
 | Method | Path | Response |
 |---|---|---|
 | GET | `/health` | `{"service":"catalog-service","status":"UP"}` |
+
+## Database
+Decisions are in [ADR-0007](../../docs/decisions/ADR-0007-catalog-data-and-api-design.md). Flyway migrations:
+
+| Migration | What it does |
+|---|---|
+| `V1__baseline.sql` | baseline |
+| `V2__catalog_schema.sql` | `categories` and `products`; prices are `DECIMAL(12,2)` in LKR; `CHECK` constraints refuse a negative price or stock; soft delete uses the `active` flag |
+| `V3__seed_catalog.sql` | demo data: 5 categories and 100 products (20 each), including a few with stock 0. Deterministic (no random values, fixed timestamps). It is a separate file so it can be left out of a production database later |
+
+Indexes on `products`: `(active, category_id, price)` for the main list query, `(active, price)` for the same query without a category, and `(name)` for sorting by name. A test checks with `EXPLAIN` that the category and price list query uses the first one.
+
+Product names are searched with `LIKE '%text%'`, which cannot use an index for the leading wildcard. That is fine for 100 rows (see the consequences in the ADR).
 
 ## Configuration (environment variables)
 | Variable | Meaning | Default |
