@@ -83,6 +83,21 @@ Every request needs a valid access token (`Authorization: Bearer ...`) **except*
   the Origin check (ADR-0006).
 - Other services will copy this setup (public key only) when they get real APIs.
 
+## Security tests
+`SecurityIntegrationTest` covers the basic rules (401 without a usable token, 403 for the wrong role, public paths).
+`AttackSurfaceIntegrationTest` covers what an attacker would try on top of that:
+
+| Group | Protects against |
+|---|---|
+| Token attacks | algorithm confusion (HS256 with the public key as secret), tokens not valid yet, tokens with no expiry |
+| Role claim abuse | `admin`, `SUPERUSER`, `ADMIN ` with a space, a list or an object in place of `ADMIN` |
+| Path and method tricks | trailing slash, `//`, `;jsessionid`, `%2f`, `..`, other case, `PUT`/`PATCH`/`DELETE` on public paths |
+| CORS and headers | cross-origin calls (the service is not browser-facing), cached token responses, leaked stack traces |
+| Injection and logs | SQL metacharacters in the email, passwords written to the log |
+
+Known limit: an access token stays valid for its 15 minutes even if the user is demoted or deleted meanwhile. That is the
+trade-off of short-lived JWTs; the refresh token is checked against the database, so the user cannot extend it.
+
 ## First admin
 Registration only creates `CUSTOMER`s, so the first `ADMIN` is created at start-up from two optional settings
 (`INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_PASSWORD`, see `.env.example`).
