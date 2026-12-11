@@ -74,6 +74,15 @@ jobs:
           sed -i '/^JWT_PRIVATE_KEY=/d;/^JWT_PUBLIC_KEY=/d' .env
           echo "JWT_PRIVATE_KEY=$(echo "$KEY" | base64 -w0)" >> .env
           echo "JWT_PUBLIC_KEY=$(echo "$KEY" | openssl pkey -pubout | base64 -w0)" >> .env
+      # A throwaway admin for the smoke test: random password, masked in the logs, used only in this job.
+      - name: Create a throwaway admin for the smoke test
+        run: |
+          ADMIN_PASSWORD="$(openssl rand -hex 12)a1"
+          echo "::add-mask::$ADMIN_PASSWORD"
+          echo "INITIAL_ADMIN_EMAIL=smoke-admin@example.com" >> .env
+          echo "INITIAL_ADMIN_PASSWORD=$ADMIN_PASSWORD" >> .env
+          echo "INITIAL_ADMIN_EMAIL=smoke-admin@example.com" >> "$GITHUB_ENV"
+          echo "INITIAL_ADMIN_PASSWORD=$ADMIN_PASSWORD" >> "$GITHUB_ENV"
       - run: docker compose up --build -d
       - name: Wait until all five services are UP through the frontend and BFF
         run: |
@@ -87,6 +96,8 @@ jobs:
           done
           echo "Stack did not become healthy in time"
           exit 1
+      - name: Smoke test - register, log in, roles and logout through Nginx and the BFF
+        run: ./scripts/smoke-test.sh
       - name: Show logs when something failed
         if: failure()
         run: docker compose ps && docker compose logs --tail=100
