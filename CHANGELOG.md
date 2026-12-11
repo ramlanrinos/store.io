@@ -5,6 +5,40 @@ and the project uses [Semantic Versioning](https://semver.org/). One entry per t
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
+Milestone 2, identity and roles: users can register, log in and be recognised everywhere, and a customer and an admin
+see different pages.
+
+### Added
+- **Auth service:** registration (always a `CUSTOMER`) and login with BCrypt; RS256 access tokens (15 minutes) and
+  opaque, hashed, rotating refresh tokens (7 days) with reuse detection; logout; a first admin seeded from the
+  environment; verification of access tokens with an `ADMIN` guard (401 and 403 as RFC 7807 problem details); OpenAPI
+  and Swagger UI (`/v3/api-docs`, `/swagger-ui.html`).
+- **BFF:** `/bff/auth/register`, `/bff/auth/login`, `/bff/auth/me`, `/bff/auth/logout` and `/bff/admin/ping`; an
+  in-memory session in an HttpOnly, SameSite=Lax cookie with idle (30 min) and absolute (8 h) timeouts; automatic
+  access-token refresh; a CSRF guard (matching `Origin` and a JSON body); rate limiting on login and register.
+- **Frontend:** `react-router`, login and register pages, a placeholder home page per role, and route guards (a
+  convenience: the BFF and the services enforce roles).
+- **Tests and CI:** 122 Auth tests (including an attack-surface suite), 36 BFF tests, 22 frontend tests, and
+  `scripts/smoke-test.sh`, which CI runs against the whole stack (register, login, 403 for a customer on the admin API,
+  200 for the seeded admin, logout, CSRF guard).
+- **Decisions:** ADR-0005 (token design and signing keys) and ADR-0006 (BFF session, CSRF and Nginx as reverse proxy).
+- New environment variables: `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY` (required), `INITIAL_ADMIN_EMAIL`,
+  `INITIAL_ADMIN_PASSWORD` (optional) and the BFF's `PUBLIC_ORIGIN`, `COOKIE_SECURE`, `SESSION_IDLE_MINUTES`,
+  `SESSION_ABSOLUTE_HOURS`, `RATE_LIMIT_MAX`. See `.env.example` and the service READMEs.
+
+### Changed
+- Access tokens must now carry an expiry. A test found that a validly signed token without `exp` was accepted.
+- The session route is `GET /bff/auth/me` (the roadmap had said `GET /bff/me`).
+
+### Known limitations
+- Sessions live in BFF memory, so a BFF restart logs everyone out (Redis in M7).
+- An access token stays valid for its 15 minutes after a user is demoted or deleted.
+- The session cookie has no `Secure` flag until HTTPS (M8).
+- Only the Auth service verifies tokens so far; the other four services get the same guard when they get real APIs.
+- No password reset, email verification or social login.
+
 ## [0.1.0] - 2026-12-06
 
 Milestone 1, the walking skeleton: the whole architecture runs end to end with no business features yet.

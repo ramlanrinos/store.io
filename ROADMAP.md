@@ -6,7 +6,7 @@ working MVP. Testing, security, CI and documentation apply to every milestone. A
 
 Status legend: ⬜ not started · 🟦 in progress · ✅ done
 
-**Current milestone: M2 — Identity and roles (⬜ not started). M1 is done (v0.1.0).**
+**Current milestone: M3 — Browse the catalog (⬜ not started, needs your approval to begin). M2 is done (v0.2.0).**
 
 ---
 
@@ -22,13 +22,13 @@ Status legend: ⬜ not started · 🟦 in progress · ✅ done
 **Not yet:** business features, authentication, caching, messaging.
 **Done when:** a fresh clone runs with one command, CI is green, and all five services answer through the BFF.
 
-## M2 — Identity and roles → v0.2.0 ⬜
+## M2 — Identity and roles → v0.2.0 ✅
 **Goal:** users can register, log in and be recognised everywhere.
-- [ ] Register, login, logout, token refresh (Auth Service, JWT)
-- [ ] BFF session cookie (HttpOnly) and `GET /bff/me`
-- [ ] Roles `CUSTOMER` / `ADMIN`, seeded admin account, role-based redirect in React
-- [ ] Route guards in BFF and services · Nginx reverse proxy
-- [ ] Swagger/OpenAPI for Auth · security tests
+- [x] Register, login, logout, token refresh (Auth Service, JWT) ✅
+- [x] BFF session cookie (HttpOnly) and `GET /bff/auth/me` ✅
+- [x] Roles `CUSTOMER` / `ADMIN`, seeded admin account, role-based redirect in React ✅
+- [x] Route guards in BFF and the Auth service (the other services get theirs with their first real API) · the existing Nginx stays the reverse proxy (ADR-0006) ✅
+- [x] Swagger/OpenAPI for Auth · security tests ✅
 
 **Not yet:** password reset, email verification, social login.
 **Done when:** customer and admin land on different pages, a customer calling an admin API gets 403, auth tests pass.
