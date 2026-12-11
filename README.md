@@ -40,12 +40,27 @@ Stop with `docker compose down` (add `-v` to also delete the database data).
 Port 8080 or 3306 already used on your machine? Set `FRONTEND_PORT` or `MYSQL_HOST_PORT` in `.env`.
 More detail: [infrastructure/docker/README.md](infrastructure/docker/README.md).
 
+## Smoke test
+`scripts/smoke-test.sh` uses the running stack like a browser would: it registers a customer, logs in, checks `/me`,
+checks that a customer gets `403` on the admin API and the seeded admin gets `200`, logs out, and checks the CSRF guard
+and that only Nginx is public. It needs only `bash` and `curl`.
+```bash
+# .env must contain JWT_PRIVATE_KEY / JWT_PUBLIC_KEY (see services/auth-service/README.md) and the seeded admin:
+#   INITIAL_ADMIN_EMAIL=admin@example.com
+#   INITIAL_ADMIN_PASSWORD=choose-a-password-1
+docker compose up --build -d
+INITIAL_ADMIN_EMAIL=admin@example.com INITIAL_ADMIN_PASSWORD=choose-a-password-1 ./scripts/smoke-test.sh
+```
+It prints `PASS` or `FAIL` for each step and exits with `1` if any step failed. In CI the admin is created with a random
+password for the job and discarded afterwards.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every pull request and on every push to `main`:
 - each Spring Boot service: `./mvnw verify` (includes the Flyway test with Testcontainers)
 - BFF and frontend: typecheck, tests and build
-- a smoke test that runs `docker compose up --build` and waits until all five services are UP through the BFF
+- a smoke test that runs `docker compose up --build`, waits until all five services are UP through the BFF, and then runs
+  `scripts/smoke-test.sh` (see below)
 
 A pull request is merged only when these checks are green.
 
