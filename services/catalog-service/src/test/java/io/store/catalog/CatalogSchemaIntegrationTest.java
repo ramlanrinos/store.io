@@ -12,6 +12,8 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
@@ -24,6 +26,11 @@ class CatalogSchemaIntegrationTest {
     @Container
     @ServiceConnection
     static MySQLContainer mysql = new MySQLContainer("mysql:8.4");
+
+    @DynamicPropertySource
+    static void keys(DynamicPropertyRegistry registry) {
+        TestJwtKeys.register(registry);
+    }
 
     @Autowired
     private JdbcTemplate jdbc;
