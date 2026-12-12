@@ -1,4 +1,6 @@
 import { Link, Outlet, Route, Routes, useNavigate } from "react-router";
+import { AdminProductEditPage, AdminProductNewPage } from "./admin/AdminProductFormPage";
+import AdminProductsPage from "./admin/AdminProductsPage";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { RequireRole, VisitorsOnly } from "./auth/guards";
 import StatusPage from "./StatusPage";
@@ -23,6 +25,7 @@ function Header() {
       {user && (
         <div className="flex items-center gap-3 text-sm">
           <span>{user.role === "ADMIN" ? "Admin" : "Customer"}</span>
+          {user.role === "ADMIN" && <Link to="/admin" className="underline">Admin area</Link>}
           <button
             onClick={() => void logout().finally(() => navigate("/login", { replace: true }))}
             className="rounded border border-slate-300 px-3 py-1"
@@ -55,6 +58,12 @@ export default function App() {
             {/* The storefront is public: visitors, customers and admins all browse here. */}
             <Route path="/" element={<ProductListPage />} />
             <Route path="/products/:id" element={<ProductDetailPage />} />
+            {/* Admin product management: wide pages, admin only (the BFF and Catalog enforce the role again). */}
+            <Route element={<RequireRole role="ADMIN" />}>
+              <Route path="/admin/products" element={<AdminProductsPage />} />
+              <Route path="/admin/products/new" element={<AdminProductNewPage />} />
+              <Route path="/admin/products/:id/edit" element={<AdminProductEditPage />} />
+            </Route>
             <Route element={<Narrow />}>
               <Route element={<VisitorsOnly />}>
                 <Route path="/login" element={<LoginPage />} />

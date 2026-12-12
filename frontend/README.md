@@ -4,7 +4,7 @@ The React app for store.io: the customer storefront and, later, the admin area (
 
 - **Stack:** React 19, TypeScript 5 (strict), Vite, Tailwind CSS 4, Vitest + Testing Library, npm (see ADR-0004)
 - **Talks to:** the Node.js BFF only (never directly to the Spring Boot services)
-- **Status:** register, login and role-based pages (issue #38), the "System status" page and the public storefront (issue #61): product list with search, filters, sorting and paging, and a product detail page. The admin page (`/admin`) is still a placeholder until #62.
+- **Status:** register, login and role-based pages (issue #38), the "System status" page and the public storefront (issue #61): product list with search, filters, sorting and paging, and a product detail page. Admin product management (issue #62): list, add, edit, delete (soft) and restore.
 
 ## Pages and routing
 Routing uses `react-router`. A visitor, a customer and an admin see different pages:
@@ -14,7 +14,9 @@ Routing uses `react-router`. A visitor, a customer and an admin see different pa
 | `/login`, `/register` | visitors | forms; a signed-in user is sent to their home page |
 | `/` | everyone | storefront: product list with search, filters, sort and paging |
 | `/products/{id}` | everyone | product detail |
-| `/admin` | ADMIN | admin placeholder with a "Check admin API" button |
+| `/admin` | ADMIN | admin home: link to product management and a "Check admin API" button |
+| `/admin/products` | ADMIN | all products including inactive; search, category and status filters, paging; Delete (asks first) and Restore |
+| `/admin/products/new`, `/admin/products/{id}/edit` | ADMIN | one form for adding and editing a product |
 | `/status` | everyone | system status |
 
 The storefront is public: visitors, customers and admins all browse at `/`. The whole search lives in the URL
@@ -22,6 +24,14 @@ The storefront is public: visitors, customers and admins all browse at `/`. The 
 page reads `/bff/catalog/*` only; searching, sorting, paging and money are done by Catalog. Prices are formatted as LKR
 for display and never calculated in the browser. A product without an image shows a placeholder. While a new page loads,
 the old one stays on screen, and a slow old answer can never replace a newer one (the old request is cancelled).
+
+Admin pages call `/bff/admin/products` (the BFF checks the ADMIN session, Catalog checks the role again). Delete is a soft
+delete: the product is hidden from the shop and can be restored. Every write is sent as JSON, even an empty `{}`. The
+form checks the same rules as Catalog (name up to 160 characters, price 0 or more with at most 2 decimals and 10 digits
+before the point, whole-number stock, an `http`/`https` image address) so an obvious mistake needs no round trip, but
+those checks are only a convenience: Catalog decides, and its field errors are shown next to the fields. The price is
+sent as a number built from text that passed the check, so it is exact, and the browser never calculates with money. An
+expired session shows "Your session has expired" with a link to log in.
 
 On start the app calls `GET /bff/auth/me`; `401` means visitor. Login and register go through the BFF, which sets an
 HttpOnly cookie. The app never sees or stores a token. Every POST is sent as JSON (even an empty `{}`), because the BFF's
