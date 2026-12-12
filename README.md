@@ -41,9 +41,13 @@ Port 8080 or 3306 already used on your machine? Set `FRONTEND_PORT` or `MYSQL_HO
 More detail: [infrastructure/docker/README.md](infrastructure/docker/README.md).
 
 ## Smoke test
-`scripts/smoke-test.sh` uses the running stack like a browser would: it registers a customer, logs in, checks `/me`,
-checks that a customer gets `403` on the admin API and the seeded admin gets `200`, logs out, and checks the CSRF guard
-and that only Nginx is public. It needs only `bash` and `curl`.
+`scripts/smoke-test.sh` uses the running stack like a browser would. It needs only `bash` and `curl`. It checks:
+- **Auth:** it registers a customer, logs in, checks `/me`, checks that a customer gets `403` and the seeded admin `200` on
+  the admin API, logs out, and checks the CSRF guard.
+- **Catalog:** public browsing (categories, the product list, the page-size cap, search, detail, bad input and unknown ids),
+  that a visitor gets `401` and a customer `403` on the admin products API, and that an admin can create, rename, delete and
+  restore a product while the shop shows each change. The test product is left deleted at the end.
+- **Exposure:** that only Nginx is public (the BFF port and the services' API docs are not reachable).
 ```bash
 # .env must contain JWT_PRIVATE_KEY / JWT_PUBLIC_KEY (see services/auth-service/README.md) and the seeded admin:
 #   INITIAL_ADMIN_EMAIL=admin@example.com
