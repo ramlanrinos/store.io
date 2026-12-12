@@ -4,7 +4,7 @@ The React app for store.io: the customer storefront and, later, the admin area (
 
 - **Stack:** React 19, TypeScript 5 (strict), Vite, Tailwind CSS 4, Vitest + Testing Library, npm (see ADR-0004)
 - **Talks to:** the Node.js BFF only (never directly to the Spring Boot services)
-- **Status:** register, login and role-based pages (issue #38), plus the "System status" page. The pages for customers (`/`) and admins (`/admin`) are placeholders until M3.
+- **Status:** register, login and role-based pages (issue #38), the "System status" page and the public storefront (issue #61): product list with search, filters, sorting and paging, and a product detail page. The admin page (`/admin`) is still a placeholder until #62.
 
 ## Pages and routing
 Routing uses `react-router`. A visitor, a customer and an admin see different pages:
@@ -12,9 +12,16 @@ Routing uses `react-router`. A visitor, a customer and an admin see different pa
 | Path | Who | What |
 |---|---|---|
 | `/login`, `/register` | visitors | forms; a signed-in user is sent to their home page |
-| `/` | CUSTOMER | storefront placeholder |
+| `/` | everyone | storefront: product list with search, filters, sort and paging |
+| `/products/{id}` | everyone | product detail |
 | `/admin` | ADMIN | admin placeholder with a "Check admin API" button |
 | `/status` | everyone | system status |
+
+The storefront is public: visitors, customers and admins all browse at `/`. The whole search lives in the URL
+(`/?q=mouse&categoryId=1&minPrice=100&sort=price,asc&page=2`), so back, forward, refresh and shared links work. The
+page reads `/bff/catalog/*` only; searching, sorting, paging and money are done by Catalog. Prices are formatted as LKR
+for display and never calculated in the browser. A product without an image shows a placeholder. While a new page loads,
+the old one stays on screen, and a slow old answer can never replace a newer one (the old request is cancelled).
 
 On start the app calls `GET /bff/auth/me`; `401` means visitor. Login and register go through the BFF, which sets an
 HttpOnly cookie. The app never sees or stores a token. Every POST is sent as JSON (even an empty `{}`), because the BFF's

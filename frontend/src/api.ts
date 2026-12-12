@@ -15,13 +15,18 @@ export class ApiError extends Error {
 }
 
 // POSTs are always JSON, even when empty: the BFF rejects other content types (CSRF guard, ADR-0006).
-export async function api<T = unknown>(path: string, init: { method?: "GET" | "POST"; body?: unknown } = {}): Promise<T> {
+// `signal` lets a caller cancel a request that is no longer needed (for example the user changed the filter).
+export async function api<T = unknown>(
+  path: string,
+  init: { method?: "GET" | "POST"; body?: unknown; signal?: AbortSignal } = {},
+): Promise<T> {
   const method = init.method ?? "GET";
   const res = await fetch(path, {
     method,
     credentials: "same-origin",
     headers: method === "POST" ? { "Content-Type": "application/json" } : undefined,
     body: method === "POST" ? JSON.stringify(init.body ?? {}) : undefined,
+    signal: init.signal,
   });
   if (!res.ok) {
     let problem: Problem = {};
