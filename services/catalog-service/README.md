@@ -4,7 +4,7 @@ Categories, products, prices and stock.
 
 - **Stack:** Java 25 (JDK), Spring Boot 4.2, Maven Wrapper (see ADR-0004)
 - **Owns:** `catalog_db`
-- **Status:** M3 in progress. It serves `GET /health`, has the catalog schema, a demo catalog of 100 products and the public read API and the JWT guard. Admin writes come next (see `ROADMAP.md`).
+- **Status:** M3 in progress. It serves `GET /health`, has the catalog schema, a demo catalog of 100 products and the public read API, the JWT guard and the admin product API (see `ROADMAP.md`).
 
 ## Endpoints
 | Method | Path | Response |
@@ -14,7 +14,19 @@ Categories, products, prices and stock.
 | GET | `/api/v1/products` | a page of active products |
 | GET | `/api/v1/products/{id}` | one active product, or 404 |
 
-Reading the catalog is public. Everything under `/api/v1/admin/**` needs a token with the `ADMIN` role (the admin endpoints arrive in #59). Any other path needs a valid token (deny by default). Catalog verifies the token itself with Auth's public key (RS256, expiry, issuer) and never trusts a header from the BFF. Failures are RFC 7807 problem details: `401` for a missing or invalid token, `403` for a valid token without the role.
+Reading the catalog is public. Everything under `/api/v1/admin/**` needs a token with the `ADMIN` role (see below). Any other path needs a valid token (deny by default). Catalog verifies the token itself with Auth's public key (RS256, expiry, issuer) and never trusts a header from the BFF. Failures are RFC 7807 problem details: `401` for a missing or invalid token, `403` for a valid token without the role.
+
+### Admin product API (needs the `ADMIN` role)
+| Method | Path | Does | Success |
+|---|---|---|---|
+| GET | `/api/v1/admin/products` | page of all products, inactive too; same `q`, `categoryId`, price, `sort`, `page`, `size` as the public list, plus `active=true\|false` | 200 |
+| GET | `/api/v1/admin/products/{id}` | one product, active or not | 200, or 404 |
+| POST | `/api/v1/admin/products` | create (starts active unless `"active": false`) | 201 and a `Location` header |
+| PUT | `/api/v1/admin/products/{id}` | replace all editable fields; an omitted `active` keeps the current value | 200, or 404 |
+| DELETE | `/api/v1/admin/products/{id}` | soft delete: sets `active=false`, the row stays; deleting twice is fine | 204, or 404 |
+| POST | `/api/v1/admin/products/{id}/restore` | sets `active=true` again | 200, or 404 |
+
+Body of POST and PUT: `categoryId` (must exist), `name` (1 to 160 characters), `description` (1 to 5000), `price` (0 or more, at most 2 decimals, at most 10 digits before the point; LKR), `stockQuantity` (0 or more), optional `imageUrl` (`http` or `https` only, at most 500 characters) and optional `active`. Text is trimmed and a blank `imageUrl` is stored as empty. Invalid input is a `400` problem detail listing the bad fields (never the rejected values); an unknown category is also `400`.
 
 ### `GET /api/v1/products`
 | Parameter | Meaning | Default |
