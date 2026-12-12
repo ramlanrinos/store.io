@@ -35,6 +35,8 @@ beforeEach(() => {
       session = null;
       return new Response(null, { status: 204 });
     }
+    if (path === "/bff/catalog/categories") return json([]);
+    if (path.startsWith("/bff/catalog/products")) return json({ content: [], page: 0, size: 12, totalElements: 0, totalPages: 0 });
     if (path === "/bff/admin/ping") return session?.role === "ADMIN" ? json({ status: "ok" }) : json({ status: 403 }, 403);
     return json({}, 404);
   }));
@@ -54,7 +56,7 @@ describe("role redirect after login", () => {
     open("/login");
     await fill("c@x.com", "secret-pass-1");
     submit("Log in");
-    expect(await screen.findByText("Welcome to store.io")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Products" })).toBeInTheDocument();
   });
 
   it("sends an admin to the admin page", async () => {
@@ -95,27 +97,29 @@ describe("route guards", () => {
     expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument();
   });
 
-  it("sends a visitor from the storefront to /login", async () => {
+  it("lets a visitor browse the storefront without logging in", async () => {
     open("/");
-    expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Products" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("sends a customer away from /admin to the storefront", async () => {
     session = { id: "cust", role: "CUSTOMER" };
     open("/admin");
-    expect(await screen.findByText("Welcome to store.io")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Products" })).toBeInTheDocument();
   });
 
-  it("sends an admin from / to /admin", async () => {
+  it("lets an admin browse the storefront at /", async () => {
     session = { id: "admin", role: "ADMIN" };
     open("/");
-    expect(await screen.findByRole("heading", { name: "Admin" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Products" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sign in" })).not.toBeInTheDocument();
   });
 
   it("sends a signed-in user away from /login", async () => {
     session = { id: "cust", role: "CUSTOMER" };
     open("/login");
-    expect(await screen.findByText("Welcome to store.io")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Products" })).toBeInTheDocument();
   });
 
   it("keeps /status public", async () => {
