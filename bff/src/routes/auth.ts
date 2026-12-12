@@ -2,6 +2,7 @@ import { Router } from "express";
 import type { AuthClient } from "../authClient.js";
 import type { Config } from "../config.js";
 import { rateLimit } from "../middleware/rateLimit.js";
+import { relay } from "../relay.js";
 import { sendProblem } from "../problem.js";
 import { clearSessionCookie, readSessionId, setSessionCookie } from "../session/cookie.js";
 import type { Role, SessionStore } from "../session/store.js";
@@ -10,15 +11,6 @@ interface TokenReply {
   accessToken: string;
   refreshToken: string;
   expiresIn: number;
-}
-
-// Sends Auth's answer (status and problem details) on to the browser unchanged.
-function relay(res: import("express").Response, status: number, body: unknown): void {
-  if (body === undefined) {
-    res.status(status).end();
-    return;
-  }
-  res.status(status).type(status >= 400 ? "application/problem+json" : "application/json").json(body);
 }
 
 export function authRoutes(

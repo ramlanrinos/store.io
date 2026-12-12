@@ -5,7 +5,7 @@ The Node.js backend-for-frontend (see ADR-0002). It is the only backend the brow
 - **Stack:** Node.js 24 (LTS), TypeScript 5 (strict), Express 5, npm, Vitest (see ADR-0004)
 - **Owns:** the browser session (HttpOnly cookie, from M2), aggregation of data from several services, response shaping
 - **Does not own:** business logic and data storage. Those belong to the Spring Boot services.
-- **Status:** health/status (issue #9) and session routes: register, login, me, logout (issue #37). The browser holds only an HttpOnly cookie; tokens stay in the BFF.
+- **Status:** health/status (issue #9) and session routes: register, login, me, logout (issue #37) and the catalog routes (issue #60). The browser holds only an HttpOnly cookie; tokens stay in the BFF.
 
 ## Endpoints
 | Method | Path | Response |
@@ -18,6 +18,21 @@ The Node.js backend-for-frontend (see ADR-0002). It is the only backend the brow
 | GET | `/bff/auth/me` | `{"id","role"}` of the session. `401` without a valid session. |
 | POST | `/bff/auth/logout` | Revokes the refresh token in Auth, deletes the session, clears the cookie. Always `204`. |
 | GET | `/bff/admin/ping` | Role guard demo: `200` for ADMIN, `403` for CUSTOMER, `401` without a session. |
+| GET | `/bff/catalog/categories` | Public. Catalog's `GET /api/v1/categories`. |
+| GET | `/bff/catalog/products` | Public. Catalog's product page. Forwards only `q`, `categoryId`, `minPrice`, `maxPrice`, `sort`, `page`, `size`. |
+| GET | `/bff/catalog/products/{id}` | Public. One active product. |
+| GET | `/bff/admin/products` | ADMIN. All products including inactive; also forwards `active`. |
+| GET | `/bff/admin/products/{id}` | ADMIN. One product, active or not. |
+| POST | `/bff/admin/products` | ADMIN. Create. Body is forwarded to Catalog as is. |
+| PUT | `/bff/admin/products/{id}` | ADMIN. Replace the editable fields. |
+| DELETE | `/bff/admin/products/{id}` | ADMIN. Soft delete (`204`). |
+| POST | `/bff/admin/products/{id}/restore` | ADMIN. Undo a soft delete. Send `{}` as the body (the CSRF guard needs JSON). |
+
+The catalog routes only forward. Catalog does the validation, searching and money handling, and its answers (including
+its `400` and `404` problem details) come back unchanged. Public reads send no token. Admin routes need an ADMIN
+session, then send the session's access token to Catalog, which checks the role again. A product `{id}` must be digits
+only (otherwise `404`), and a repeated query parameter is ignored. If Catalog is down or slow, the answer is `502`
+problem details ("Catalog service unavailable").
 
 `/bff/status` calls `GET /health` on each service in parallel. A service that is unreachable, slow (timeout), or does
 not answer `{"status":"UP"}` is reported as `DOWN`. One bad service never breaks the others. Unknown paths and

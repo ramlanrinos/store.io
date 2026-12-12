@@ -5,7 +5,12 @@ export interface AuthReply {
   body: unknown; // parsed JSON, or undefined when the reply has no body (e.g. 204)
 }
 
-export class UpstreamError extends Error {}
+// A service could not be reached, timed out or sent an answer that is not JSON. Becomes a 502 in the browser.
+export class UpstreamError extends Error {
+  constructor(message: string, readonly service: string = "Auth") {
+    super(message);
+  }
+}
 
 // Thin wrapper for calling the Auth service. It does no business logic: it forwards and returns
 // whatever Auth answered, including Auth's own error (problem details) responses.
