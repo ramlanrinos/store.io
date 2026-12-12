@@ -65,6 +65,8 @@ services:
       DB_URL: jdbc:mysql://mysql:3306/${CATALOG_DB_NAME}
       DB_USER: ${CATALOG_DB_USER}
       DB_PASSWORD: ${CATALOG_DB_PASSWORD}
+      # Catalog only verifies tokens, so it gets the public key and never the private one (ADR-0005).
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?Set JWT_PUBLIC_KEY in .env (see services/auth-service/README.md)}
 
   cart-service:
     <<: *spring-service
