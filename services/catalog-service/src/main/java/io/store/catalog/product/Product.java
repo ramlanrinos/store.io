@@ -57,6 +57,30 @@ public class Product {
         // required by JPA
     }
 
+    /** A new product. Whether it starts active is the caller's choice (the admin API defaults to true). */
+    public static Product create(Category category, String name, String description, BigDecimal price,
+            int stockQuantity, String imageUrl, boolean active) {
+        Product product = new Product();
+        product.apply(category, name, description, price, stockQuantity, imageUrl);
+        product.active = active;
+        return product;
+    }
+
+    /** Replaces every editable field. The active flag is changed with {@link #setActive(boolean)}. */
+    public void apply(Category category, String name, String description, BigDecimal price, int stockQuantity,
+            String imageUrl) {
+        this.category = category;
+        this.name = name;
+        this.description = description;
+        this.price = price;
+        this.stockQuantity = stockQuantity;
+        this.imageUrl = imageUrl;
+    }
+
+    public void setActive(boolean active) {
+        this.active = active;
+    }
+
     public Long getId() {
         return id;
     }

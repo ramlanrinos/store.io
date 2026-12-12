@@ -18,4 +18,8 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 
     @EntityGraph(attributePaths = "category")
     Optional<Product> findByIdAndActiveTrue(Long id);
+
+    /** Admin lookup: active or not. */
+    @EntityGraph(attributePaths = "category")
+    Optional<Product> findWithCategoryById(Long id);
 }

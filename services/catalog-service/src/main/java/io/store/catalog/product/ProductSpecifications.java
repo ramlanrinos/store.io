@@ -14,6 +14,10 @@ final class ProductSpecifications {
         return (root, query, cb) -> cb.isTrue(root.get("active"));
     }
 
+    static Specification<Product> hasActive(boolean active) {
+        return (root, query, cb) -> cb.equal(root.get("active"), active);
+    }
+
     static Specification<Product> inCategory(Long categoryId) {
         return (root, query, cb) -> cb.equal(root.get("category").get("id"), categoryId);
     }
