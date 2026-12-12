@@ -6,7 +6,7 @@ working MVP. Testing, security, CI and documentation apply to every milestone. A
 
 Status legend: ⬜ not started · 🟦 in progress · ✅ done
 
-**Current milestone: M3 — Browse the catalog (⬜ not started, needs your approval to begin). M2 is done (v0.2.0).**
+**Current milestone: M4 — Cart and checkout (⬜ not started, needs your approval to begin). M3 is done (v0.3.0).**
 
 ---
 
@@ -33,12 +33,12 @@ Status legend: ⬜ not started · 🟦 in progress · ✅ done
 **Not yet:** password reset, email verification, social login.
 **Done when:** customer and admin land on different pages, a customer calling an admin API gets 403, auth tests pass.
 
-## M3 — Browse the catalog → v0.3.0 ⬜
+## M3 — Browse the catalog → v0.3.0 ✅
 **Goal:** anyone can find and view products; admins can manage them.
-- [ ] 100 seeded products in 5 categories (LKR prices)
-- [ ] Server-side pagination, search, filters, sorting · product detail page
-- [ ] Admin create / update / soft-delete products
-- [ ] Database indexes on filtered columns
+- [x] 100 seeded products in 5 categories (LKR prices) ✅
+- [x] Server-side pagination, search, filters, sorting · product detail page ✅
+- [x] Admin create / update / soft-delete products ✅
+- [x] Database indexes on filtered columns ✅
 
 **Not yet:** image CDN, caching, reviews.
 **Done when:** visitors browse and search, admin edits a product and the change is visible, list endpoints always return pages.

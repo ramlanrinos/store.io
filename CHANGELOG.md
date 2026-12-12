@@ -5,6 +5,37 @@ and the project uses [Semantic Versioning](https://semver.org/). One entry per t
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+Milestone 3, browse the catalog: anyone can find and view products, and admins can manage them.
+
+### Added
+- **Catalog service:** a schema with 5 categories and 100 seeded products (LKR prices as `DECIMAL`, `CHECK`
+  constraints, indexes on the filtered columns, checked with `EXPLAIN`); a public read API with paging, search, filters
+  and sorting (page size capped at 50); a JWT guard (Catalog verifies Auth's tokens itself, and `/api/v1/admin/**`
+  needs `ADMIN`); an admin API to create, update, soft delete and restore products; OpenAPI and Swagger UI.
+- **BFF:** public `/bff/catalog/*` routes and admin `/bff/admin/products*` routes. Query parameters are allowlisted,
+  ids must be numeric, Catalog's status and body pass through, and a Catalog outage gives a 502.
+- **Frontend:** storefront list and detail pages (the search state lives in the URL, prices are formatted from the
+  server's value and never calculated in the browser) and admin pages to list, add, edit, delete (with a confirm) and
+  restore products.
+- **Tests and CI:** 100 Catalog, 55 BFF and 84 frontend tests, and a smoke test that now also covers public browsing,
+  the 401 and 403 rules on the admin products API, and an admin edit that the shop then shows.
+- **Decision:** ADR-0007 (catalog data, pagination and access rules).
+- New environment variables: Catalog needs `JWT_PUBLIC_KEY` (required, the same value Auth publishes) and accepts an
+  optional `JWT_ISSUER`. Add `JWT_PUBLIC_KEY` to your local `.env` before `docker compose up`.
+
+### Changed
+- The visitor home page is now the product list; the logged-in customer home page placeholder is gone.
+- The frontend `api()` helper supports `PUT` and `DELETE`, and every non-GET request is sent as JSON (the BFF's CSRF
+  guard requires it).
+
+### Known limitations
+- No optimistic locking: when two admins edit the same product, the last save wins.
+- Text search uses `LIKE '%text%'`, which cannot use an index (fine for 100 rows).
+- No category management and no image upload (an image is an address); no caching, reviews or image CDN.
+- Only Auth and Catalog verify tokens so far; Cart, Order and Payment get the same guard with their first real API.
+
 ## [0.2.0] - 2026-12-12
 
 Milestone 2, identity and roles: users can register, log in and be recognised everywhere, and a customer and an admin
