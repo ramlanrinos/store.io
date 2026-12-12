@@ -4,7 +4,7 @@ Categories, products, prices and stock.
 
 - **Stack:** Java 25 (JDK), Spring Boot 4.2, Maven Wrapper (see ADR-0004)
 - **Owns:** `catalog_db`
-- **Status:** M3 in progress. It serves `GET /health`, has the catalog schema, a demo catalog of 100 products and the public read API. Admin writes and the JWT guard come next (see `ROADMAP.md`).
+- **Status:** M3 in progress. It serves `GET /health`, has the catalog schema, a demo catalog of 100 products and the public read API and the JWT guard. Admin writes come next (see `ROADMAP.md`).
 
 ## Endpoints
 | Method | Path | Response |
@@ -14,7 +14,7 @@ Categories, products, prices and stock.
 | GET | `/api/v1/products` | a page of active products |
 | GET | `/api/v1/products/{id}` | one active product, or 404 |
 
-These endpoints are public for now. The JWT guard arrives with the admin API (ADR-0007).
+Reading the catalog is public. Everything under `/api/v1/admin/**` needs a token with the `ADMIN` role (the admin endpoints arrive in #59). Any other path needs a valid token (deny by default). Catalog verifies the token itself with Auth's public key (RS256, expiry, issuer) and never trusts a header from the BFF. Failures are RFC 7807 problem details: `401` for a missing or invalid token, `403` for a valid token without the role.
 
 ### `GET /api/v1/products`
 | Parameter | Meaning | Default |
@@ -51,6 +51,8 @@ Product names are searched with `LIKE '%text%'`, which cannot use an index for t
 | `DB_URL` | JDBC URL, e.g. `jdbc:mysql://localhost:3306/catalog_db` | none (required) |
 | `DB_USER` | database user | none (required) |
 | `DB_PASSWORD` | database password | none (required) |
+| `JWT_PUBLIC_KEY` | Auth's public key, base64 of the PEM text on one line (same value as Auth's; generate the pair as described in `services/auth-service/README.md`). Catalog never needs the private key. | none (required) |
+| `JWT_ISSUER` | expected token issuer | `store.io-auth` |
 | `SERVER_PORT` | HTTP port | `8080` |
 
 ## Build and test

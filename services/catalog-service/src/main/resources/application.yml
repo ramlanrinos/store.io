@@ -11,5 +11,11 @@ spring:
     hibernate:
       ddl-auto: validate   # Flyway owns the schema; Hibernate only checks it
 
+jwt:
+  # Auth's PUBLIC key (base64 of the PEM text, one line). Catalog only verifies tokens, it never signs them.
+  # No default on purpose: the service refuses to start without it.
+  public-key: ${JWT_PUBLIC_KEY}
+  issuer: ${JWT_ISSUER:store.io-auth}
+
 server:
   port: ${SERVER_PORT:8080}

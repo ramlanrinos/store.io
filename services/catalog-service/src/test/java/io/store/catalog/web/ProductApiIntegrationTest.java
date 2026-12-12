@@ -30,6 +30,8 @@ import org.testcontainers.mysql.MySQLContainer;
 
 import com.jayway.jsonpath.JsonPath;
 
+import io.store.catalog.TestJwtKeys;
+
 import jakarta.persistence.EntityManagerFactory;
 
 /** The whole read API against a real MySQL 8.4 with the seeded catalog: HTTP, validation, JPA and Flyway. */
@@ -47,6 +49,7 @@ class ProductApiIntegrationTest {
     @DynamicPropertySource
     static void statistics(DynamicPropertyRegistry registry) {
         registry.add("spring.jpa.properties.hibernate.generate_statistics", () -> "true");
+        TestJwtKeys.register(registry);
     }
 
     @Autowired
