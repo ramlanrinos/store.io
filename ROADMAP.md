@@ -6,7 +6,7 @@ working MVP. Testing, security, CI and documentation apply to every milestone. A
 
 Status legend: ⬜ not started · 🟦 in progress · ✅ done
 
-**Current milestone: M4 — Cart and checkout (⬜ not started, needs your approval to begin). M3 is done (v0.3.0).**
+**Current milestone: M4 — Cart and checkout (🟦 in progress). M3 is done (v0.3.0).**
 
 ---
 
@@ -43,7 +43,7 @@ Status legend: ⬜ not started · 🟦 in progress · ✅ done
 **Not yet:** image CDN, caching, reviews.
 **Done when:** visitors browse and search, admin edits a product and the change is visible, list endpoints always return pages.
 
-## M4 — Cart and checkout (first sellable store) → v0.4.0 ⬜
+## M4 — Cart and checkout (first sellable store) → v0.4.0 🟦
 **Goal:** a customer can put products in a cart and place an order.
 - [ ] Cart add / update / remove
 - [ ] Checkout form (address, summary) · Order created with price snapshot
