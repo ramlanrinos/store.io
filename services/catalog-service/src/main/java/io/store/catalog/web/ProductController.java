@@ -14,6 +14,13 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
+
+@Tag(name = "Products", description = "Public: browse and search the active products")
 /** Public, read-only product API (ADR-0007). Pages start at 0; size is capped at 50. */
 @RestController
 @RequestMapping("/api/v1/products")
@@ -25,6 +32,10 @@ public class ProductController {
         this.products = products;
     }
 
+    @Operation(summary = "List and search active products",
+            description = "Paged (pages start at 0, size is capped at 50). Sort is price, name or createdAt, then asc or desc.")
+    @ApiResponse(responseCode = "200", description = "A page of active products")
+    @ApiResponse(responseCode = "400", description = "A bad parameter", content = @Content(mediaType = "application/problem+json"))
     @GetMapping
     public PageResponse<ProductResponse> list(
             @RequestParam(defaultValue = "0") @Min(0) int page,
@@ -38,6 +49,9 @@ public class ProductController {
         return PageResponse.from(products.list(query, page, size, sort), ProductResponse::from);
     }
 
+    @Operation(summary = "Get one active product")
+    @ApiResponse(responseCode = "200", description = "The product")
+    @ApiResponse(responseCode = "404", description = "No such active product", content = @Content(mediaType = "application/problem+json"))
     @GetMapping("/{id}")
     public ProductResponse get(@PathVariable Long id) {
         return ProductResponse.from(products.get(id));

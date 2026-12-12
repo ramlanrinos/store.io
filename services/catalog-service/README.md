@@ -4,7 +4,7 @@ Categories, products, prices and stock.
 
 - **Stack:** Java 25 (JDK), Spring Boot 4.2, Maven Wrapper (see ADR-0004)
 - **Owns:** `catalog_db`
-- **Status:** M3 in progress. It serves `GET /health`, has the catalog schema, a demo catalog of 100 products and the public read API, the JWT guard and the admin product API (see `ROADMAP.md`).
+- **Status:** M3 in progress. It serves `GET /health`, has the catalog schema, a demo catalog of 100 products and the public read API, the JWT guard, the admin product API and its OpenAPI documentation (see `ROADMAP.md`).
 
 ## Endpoints
 | Method | Path | Response |
@@ -43,6 +43,17 @@ The answer is `{content, page, size, totalElements, totalPages}`. Products with 
 ```bash
 curl 'http://localhost:8080/api/v1/products?q=bluetooth&categoryId=1&sort=price,asc&size=5'
 ```
+
+## API documentation
+Like the Auth service, Catalog describes itself with OpenAPI (springdoc-openapi 3.0.3):
+- `GET /v3/api-docs`: the OpenAPI JSON.
+- `GET /swagger-ui.html`: Swagger UI. Log in as an admin through Auth (`POST /api/v1/auth/login`), press **Authorize** and
+  paste the `accessToken` to try the admin endpoints. The public endpoints need no token.
+
+Both are public: they describe the API and expose no data, and every endpoint still enforces its own rules. The service is
+not reachable from the internet (only Nginx is, and it does not forward these paths). To switch them off, set
+`springdoc.swagger-ui.enabled=false` and `springdoc.api-docs.enabled=false`. A test fails if a controller endpoint is
+missing from the documentation, or if an admin operation is not marked as needing the bearer token.
 
 ## Database
 Decisions are in [ADR-0007](../../docs/decisions/ADR-0007-catalog-data-and-api-design.md). Flyway migrations:
