@@ -4,12 +4,33 @@ Categories, products, prices and stock.
 
 - **Stack:** Java 25 (JDK), Spring Boot 4.2, Maven Wrapper (see ADR-0004)
 - **Owns:** `catalog_db`
-- **Status:** M3 in progress. It serves `GET /health`, has the catalog schema and a demo catalog of 100 products. The product API comes next (see `ROADMAP.md`).
+- **Status:** M3 in progress. It serves `GET /health`, has the catalog schema, a demo catalog of 100 products and the public read API. Admin writes and the JWT guard come next (see `ROADMAP.md`).
 
-## Endpoint
+## Endpoints
 | Method | Path | Response |
 |---|---|---|
 | GET | `/health` | `{"service":"catalog-service","status":"UP"}` |
+| GET | `/api/v1/categories` | the 5 categories (a small fixed list, the one list that is not paged) |
+| GET | `/api/v1/products` | a page of active products |
+| GET | `/api/v1/products/{id}` | one active product, or 404 |
+
+These endpoints are public for now. The JWT guard arrives with the admin API (ADR-0007).
+
+### `GET /api/v1/products`
+| Parameter | Meaning | Default |
+|---|---|---|
+| `page` | page number, starting at 0 | `0` |
+| `size` | items per page, **capped at 50** (a larger value is capped, not an error) | `20` |
+| `q` | case-insensitive text in the name (max 100 characters; `%` and `_` are plain characters) | none |
+| `categoryId` | only this category | none |
+| `minPrice`, `maxPrice` | price range in LKR, inclusive, not negative | none |
+| `sort` | `price`, `name` or `createdAt`, then `,asc` or `,desc` | `createdAt,desc` |
+
+The answer is `{content, page, size, totalElements, totalPages}`. Products with the same value are ordered by id, so paging never repeats or skips a product. A bad parameter returns 400 and an unknown product 404, both as RFC 7807 problem details.
+
+```bash
+curl 'http://localhost:8080/api/v1/products?q=bluetooth&categoryId=1&sort=price,asc&size=5'
+```
 
 ## Database
 Decisions are in [ADR-0007](../../docs/decisions/ADR-0007-catalog-data-and-api-design.md). Flyway migrations:
