@@ -41,7 +41,7 @@ afterEach(() => vi.unstubAllGlobals());
 // Shows the current URL, so tests can check that the search lives in the address bar.
 function Where() {
   const l = useLocation();
-  return <output data-testid="where">{l.pathname + l.search}</output>;
+  return <div data-testid="where">{l.pathname + l.search}</div>;
 }
 const open = (path: string) => render(<MemoryRouter initialEntries={[path]}><App /><Where /></MemoryRouter>);
 const where = () => screen.getByTestId("where").textContent;

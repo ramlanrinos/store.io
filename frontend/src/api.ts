@@ -14,18 +14,20 @@ export class ApiError extends Error {
   }
 }
 
-// POSTs are always JSON, even when empty: the BFF rejects other content types (CSRF guard, ADR-0006).
+// Every request that is not a GET is sent as JSON, even when the body is empty ({}): the BFF rejects other content
+// types on POST, PUT and DELETE (CSRF guard, ADR-0006).
 // `signal` lets a caller cancel a request that is no longer needed (for example the user changed the filter).
 export async function api<T = unknown>(
   path: string,
-  init: { method?: "GET" | "POST"; body?: unknown; signal?: AbortSignal } = {},
+  init: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
   const method = init.method ?? "GET";
+  const writes = method !== "GET";
   const res = await fetch(path, {
     method,
     credentials: "same-origin",
-    headers: method === "POST" ? { "Content-Type": "application/json" } : undefined,
-    body: method === "POST" ? JSON.stringify(init.body ?? {}) : undefined,
+    headers: writes ? { "Content-Type": "application/json" } : undefined,
+    body: writes ? JSON.stringify(init.body ?? {}) : undefined,
     signal: init.signal,
   });
   if (!res.ok) {
