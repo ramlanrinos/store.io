@@ -17,6 +17,9 @@ public final class TestJwtKeys {
 
     public static final KeyPair PAIR = newKeyPair();
 
+    /** The shared internal key for service-to-service calls (ADR-0008). Fixed here, never used outside the tests. */
+    public static final String INTERNAL_KEY = "test-internal-key-0123456789";
+
     private TestJwtKeys() {
     }
 
@@ -42,5 +45,6 @@ public final class TestJwtKeys {
     /** Call from a {@code @DynamicPropertySource} method of a Spring Boot test. */
     public static void register(DynamicPropertyRegistry registry) {
         registry.add("jwt.public-key", () -> publicKeyValue(PAIR));
+        registry.add("internal.api-key", () -> INTERNAL_KEY);
     }
 }

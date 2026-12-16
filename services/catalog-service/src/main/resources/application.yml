@@ -17,5 +17,10 @@ jwt:
   public-key: ${JWT_PUBLIC_KEY}
   issuer: ${JWT_ISSUER:store.io-auth}
 
+internal:
+  # Shared secret for service-to-service calls (X-Internal-Key header, ADR-0008). Not a JWT, not for browsers.
+  # No default on purpose: the service refuses to start without it.
+  api-key: ${INTERNAL_API_KEY}
+
 server:
   port: ${SERVER_PORT:8080}

@@ -37,6 +37,11 @@ public class ProblemJsonSecurityHandler implements AuthenticationEntryPoint, Acc
         write(response, HttpStatus.FORBIDDEN, "Forbidden", "You do not have permission to do this.");
     }
 
+    /** 401 for the internal API: same problem format, but no "Bearer" challenge because no token is expected. */
+    public void unauthorizedInternal(HttpServletResponse response) throws IOException {
+        write(response, HttpStatus.UNAUTHORIZED, "Unauthorized", "A valid internal key is required.");
+    }
+
     private static void write(HttpServletResponse response, HttpStatus status, String title, String detail)
             throws IOException {
         response.setStatus(status.value());

@@ -67,6 +67,8 @@ services:
       DB_PASSWORD: ${CATALOG_DB_PASSWORD}
       # Catalog only verifies tokens, so it gets the public key and never the private one (ADR-0005).
       JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?Set JWT_PUBLIC_KEY in .env (see services/auth-service/README.md)}
+      # Shared secret for the internal stock API used by the Order service (ADR-0008).
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env (see .env.example)}
 
   cart-service:
     <<: *spring-service

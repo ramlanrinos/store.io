@@ -1,6 +1,7 @@
 package io.store.catalog.web;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -33,7 +34,8 @@ public class ProductController {
     }
 
     @Operation(summary = "List and search active products",
-            description = "Paged (pages start at 0, size is capped at 50). Sort is price, name or createdAt, then asc or desc.")
+            description = "Paged (pages start at 0, size is capped at 50). Sort is price, name or createdAt, then asc or desc. "
+                    + "ids=1,2,3 (at most 50) returns only those products, if they are active; pass size=50 to get them all.")
     @ApiResponse(responseCode = "200", description = "A page of active products")
     @ApiResponse(responseCode = "400", description = "A bad parameter", content = @Content(mediaType = "application/problem+json"))
     @GetMapping
@@ -44,8 +46,9 @@ public class ProductController {
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) @DecimalMin("0") BigDecimal minPrice,
             @RequestParam(required = false) @DecimalMin("0") BigDecimal maxPrice,
+            @RequestParam(required = false) @Size(max = 50) List<Long> ids,
             @RequestParam(defaultValue = "createdAt,desc") String sort) {
-        ProductQuery query = new ProductQuery(q, categoryId, minPrice, maxPrice);
+        ProductQuery query = new ProductQuery(q, categoryId, minPrice, maxPrice, ids);
         return PageResponse.from(products.list(query, page, size, sort), ProductResponse::from);
     }
 
