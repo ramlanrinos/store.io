@@ -1,6 +1,7 @@
 package io.store.catalog.product;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import org.springframework.data.jpa.domain.Specification;
 
@@ -16,6 +17,11 @@ final class ProductSpecifications {
 
     static Specification<Product> hasActive(boolean active) {
         return (root, query, cb) -> cb.equal(root.get("active"), active);
+    }
+
+    /** Only these products. An empty list matches nothing (and never produces an invalid "IN ()"). */
+    static Specification<Product> idIn(List<Long> ids) {
+        return (root, query, cb) -> ids.isEmpty() ? cb.disjunction() : root.get("id").in(ids);
     }
 
     static Specification<Product> inCategory(Long categoryId) {

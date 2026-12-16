@@ -4,7 +4,7 @@ Categories, products, prices and stock.
 
 - **Stack:** Java 25 (JDK), Spring Boot 4.2, Maven Wrapper (see ADR-0004)
 - **Owns:** `catalog_db`
-- **Status:** M3 in progress. It serves `GET /health`, has the catalog schema, a demo catalog of 100 products and the public read API, the JWT guard, the admin product API and its OpenAPI documentation (see `ROADMAP.md`).
+- **Status:** M4 in progress. It serves `GET /health`, has the catalog schema, a demo catalog of 100 products and the public read API, the JWT guard, the admin product API, its OpenAPI documentation and (new in M4) the internal stock reservation API (see `ROADMAP.md`).
 
 ## Endpoints
 | Method | Path | Response |
@@ -28,6 +28,18 @@ Reading the catalog is public. Everything under `/api/v1/admin/**` needs a token
 
 Body of POST and PUT: `categoryId` (must exist), `name` (1 to 160 characters), `description` (1 to 5000), `price` (0 or more, at most 2 decimals, at most 10 digits before the point; LKR), `stockQuantity` (0 or more), optional `imageUrl` (`http` or `https` only, at most 500 characters) and optional `active`. Text is trimmed and a blank `imageUrl` is stored as empty. Invalid input is a `400` problem detail listing the bad fields (never the rejected values); an unknown category is also `400`.
 
+### Internal stock API (for the Order service, needs the `X-Internal-Key` header)
+Decided in [ADR-0008](../../docs/decisions/ADR-0008-checkout-and-stock-reservation.md). Not for browsers or customers: Nginx and the BFF never forward `/api/v1/internal/**`, and a user token is not accepted there.
+
+| Method | Path | Does | Success |
+|---|---|---|---|
+| POST | `/api/v1/internal/stock/reservations` | take stock for an order: `{"orderId": 7, "items": [{"productId": 1, "quantity": 2}]}` (1 to 50 items, no product twice, quantity 1 or more). All or nothing. Returns each product's name and current price, for the order's price snapshot | 201, or 200 if the same order already reserved exactly these items |
+| DELETE | `/api/v1/internal/stock/reservations/{orderId}` | give the order's reserved stock back; safe to repeat, an unknown order is not an error | 204 |
+
+Errors: `401` for a missing or wrong key. `409` when stock is short: the problem detail lists every short product (`productId`, `requested`, `available`, `reason` = `INSUFFICIENT_STOCK`, `INACTIVE` or `NOT_FOUND`) and nothing is taken. `409` also when the order already has a reservation with different items. `400` for a bad body.
+
+How the last unit is protected: each product is taken with one statement, `UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ? AND active AND stock_quantity >= ?`. The check and the change are one step inside the database, so two buyers cannot both get the last item. Items are processed in product-id order so two orders never wait on each other in a circle. The `stock_reservations` table remembers what was taken, which makes a repeated request harmless and lets a release put the stock back.
+
 ### `GET /api/v1/products`
 | Parameter | Meaning | Default |
 |---|---|---|
@@ -37,6 +49,7 @@ Body of POST and PUT: `categoryId` (must exist), `name` (1 to 160 characters), `
 | `categoryId` | only this category | none |
 | `minPrice`, `maxPrice` | price range in LKR, inclusive, not negative | none |
 | `sort` | `price`, `name` or `createdAt`, then `,asc` or `,desc` | `createdAt,desc` |
+| `ids` | only these products, e.g. `ids=1,2,3` (at most 50; inactive or unknown ids are left out). Pass `size=50` to get them all. Used by the Cart service | none |
 
 The answer is `{content, page, size, totalElements, totalPages}`. Products with the same value are ordered by id, so paging never repeats or skips a product. A bad parameter returns 400 and an unknown product 404, both as RFC 7807 problem details.
 
@@ -53,7 +66,7 @@ Like the Auth service, Catalog describes itself with OpenAPI (springdoc-openapi 
 Both are public: they describe the API and expose no data, and every endpoint still enforces its own rules. The service is
 not reachable from the internet (only Nginx is, and it does not forward these paths). To switch them off, set
 `springdoc.swagger-ui.enabled=false` and `springdoc.api-docs.enabled=false`. A test fails if a controller endpoint is
-missing from the documentation, or if an admin operation is not marked as needing the bearer token.
+missing from the documentation, or if an admin operation is not marked as needing the bearer token or an internal one the internal key.
 
 ## Database
 Decisions are in [ADR-0007](../../docs/decisions/ADR-0007-catalog-data-and-api-design.md). Flyway migrations:
@@ -63,6 +76,8 @@ Decisions are in [ADR-0007](../../docs/decisions/ADR-0007-catalog-data-and-api-d
 | `V1__baseline.sql` | baseline |
 | `V2__catalog_schema.sql` | `categories` and `products`; prices are `DECIMAL(12,2)` in LKR; `CHECK` constraints refuse a negative price or stock; soft delete uses the `active` flag |
 | `V3__seed_catalog.sql` | demo data: 5 categories and 100 products (20 each), including a few with stock 0. Deterministic (no random values, fixed timestamps). It is a separate file so it can be left out of a production database later |
+
+| `V4__stock_reservations.sql` | `stock_reservations` (order id, product id, quantity): what an order has taken. Primary key (order, product), a foreign key to `products`, and a `CHECK` that the quantity is positive |
 
 Indexes on `products`: `(active, category_id, price)` for the main list query, `(active, price)` for the same query without a category, and `(name)` for sorting by name. A test checks with `EXPLAIN` that the category and price list query uses the first one.
 
@@ -76,6 +91,7 @@ Product names are searched with `LIKE '%text%'`, which cannot use an index for t
 | `DB_PASSWORD` | database password | none (required) |
 | `JWT_PUBLIC_KEY` | Auth's public key, base64 of the PEM text on one line (same value as Auth's; generate the pair as described in `services/auth-service/README.md`). Catalog never needs the private key. | none (required) |
 | `JWT_ISSUER` | expected token issuer | `store.io-auth` |
+| `INTERNAL_API_KEY` | shared secret for the internal stock API (`X-Internal-Key` header), at least 16 characters, for example `openssl rand -hex 24`. The same value goes to the Order service. Never commit it. | none (required) |
 | `SERVER_PORT` | HTTP port | `8080` |
 
 ## Build and test

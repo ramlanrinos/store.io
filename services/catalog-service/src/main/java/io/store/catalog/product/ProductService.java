@@ -58,6 +58,9 @@ public class ProductService {
         if (query.text() != null && !query.text().isBlank()) {
             spec = spec.and(ProductSpecifications.nameContains(query.text().trim()));
         }
+        if (query.ids() != null) {
+            spec = spec.and(ProductSpecifications.idIn(query.ids()));
+        }
         if (query.categoryId() != null) {
             spec = spec.and(ProductSpecifications.inCategory(query.categoryId()));
         }

@@ -61,7 +61,7 @@ public class AdminProductController {
             @RequestParam(required = false) @DecimalMin("0") BigDecimal maxPrice,
             @RequestParam(required = false) Boolean active,
             @RequestParam(defaultValue = "createdAt,desc") String sort) {
-        ProductQuery query = new ProductQuery(q, categoryId, minPrice, maxPrice);
+        ProductQuery query = new ProductQuery(q, categoryId, minPrice, maxPrice, null);
         return PageResponse.from(products.listForAdmin(query, active, page, size, sort),
                 AdminProductResponse::from);
     }

@@ -74,6 +74,13 @@ jobs:
           sed -i '/^JWT_PRIVATE_KEY=/d;/^JWT_PUBLIC_KEY=/d' .env
           echo "JWT_PRIVATE_KEY=$(echo "$KEY" | base64 -w0)" >> .env
           echo "JWT_PUBLIC_KEY=$(echo "$KEY" | openssl pkey -pubout | base64 -w0)" >> .env
+      # The internal key is throwaway too: random, masked in the logs, used only in this job.
+      - name: Generate a throwaway internal key
+        run: |
+          INTERNAL_KEY="$(openssl rand -hex 24)"
+          echo "::add-mask::$INTERNAL_KEY"
+          sed -i '/^INTERNAL_API_KEY=/d' .env
+          echo "INTERNAL_API_KEY=$INTERNAL_KEY" >> .env
       # A throwaway admin for the smoke test: random password, masked in the logs, used only in this job.
       - name: Create a throwaway admin for the smoke test
         run: |

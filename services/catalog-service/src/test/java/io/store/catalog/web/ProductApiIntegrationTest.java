@@ -66,6 +66,55 @@ class ProductApiIntegrationTest {
         jdbc.update("UPDATE products SET active = TRUE");
     }
 
+    // ---- batch lookup by ids (used by the Cart service) ----
+
+    @Test
+    void idsReturnsOnlyThoseProductsAsAPage() throws Exception {
+        mockMvc.perform(get(PRODUCTS).param("ids", "1,2,3").param("size", "50"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(3))
+                .andExpect(jsonPath("$.totalElements").value(3))
+                .andExpect(jsonPath("$.content[*].id", org.hamcrest.Matchers.containsInAnyOrder(1, 2, 3)));
+    }
+
+    @Test
+    void idsLeavesOutInactiveAndUnknownProducts() throws Exception {
+        jdbc.update("UPDATE products SET active = FALSE WHERE id = 2");
+        mockMvc.perform(get(PRODUCTS).param("ids", "1,2,999999").param("size", "50"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(1));
+    }
+
+    @Test
+    void emptyIdsMatchesNothing() throws Exception {
+        mockMvc.perform(get(PRODUCTS).param("ids", ""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(0));
+    }
+
+    @Test
+    void fiftyIdsAreAllowedAndMoreThanFiftyAreRejected() throws Exception {
+        mockMvc.perform(get(PRODUCTS).param("ids", ids(50)).param("size", "50"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(50));
+        mockMvc.perform(get(PRODUCTS).param("ids", ids(51)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"));
+    }
+
+    @Test
+    void anIdThatIsNotANumberIsRejected() throws Exception {
+        mockMvc.perform(get(PRODUCTS).param("ids", "1,abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"));
+    }
+
+    private static String ids(int count) {
+        return java.util.stream.IntStream.rangeClosed(1, count).mapToObj(Integer::toString)
+                .collect(java.util.stream.Collectors.joining(","));
+    }
+
     // ---- paging ----
 
     @Test

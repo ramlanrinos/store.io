@@ -14,6 +14,8 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import io.store.catalog.category.CategoryNotFoundException;
 import io.store.catalog.product.InvalidQueryException;
 import io.store.catalog.product.ProductNotFoundException;
+import io.store.catalog.stock.InsufficientStockException;
+import io.store.catalog.stock.ReservationConflictException;
 
 /** Turns exceptions into RFC 7807 problem details (application/problem+json). */
 @RestControllerAdvice
@@ -82,6 +84,22 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleUnknownCategory(CategoryNotFoundException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
         problem.setTitle("Invalid request");
+        return problem;
+    }
+
+    /** Not enough stock: 409, with one entry per short product so the caller can tell the customer which ones. */
+    @ExceptionHandler(InsufficientStockException.class)
+    public ProblemDetail handleInsufficientStock(InsufficientStockException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Insufficient stock");
+        problem.setProperty("errors", ex.getShortItems());
+        return problem;
+    }
+
+    @ExceptionHandler(ReservationConflictException.class)
+    public ProblemDetail handleReservationConflict(ReservationConflictException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Reservation conflict");
         return problem;
     }
 }

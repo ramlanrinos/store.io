@@ -98,27 +98,31 @@ class OpenApiIntegrationTest {
         paths.properties().forEach(e -> e.getValue().propertyNames()
                 .forEach(method -> documented.add(method + " " + e.getKey())));
 
-        assertThat(expected).hasSize(9);
+        assertThat(expected).hasSize(11);
         assertThat(documented).containsAll(expected);
     }
 
     @Test
-    void adminOperationsRequireBearerAndPublicOnesDoNot() throws Exception {
+    void adminNeedsBearerInternalNeedsTheKeyAndPublicNeedsNothing() throws Exception {
         JsonNode paths = apiDocs().get("paths");
-        Set<String> secured = new HashSet<>();
+        Set<String> bearer = new HashSet<>();
+        Set<String> internalKey = new HashSet<>();
         Set<String> open = new HashSet<>();
         paths.properties().stream().filter(path -> path.getKey().startsWith("/api/v1/"))
                 .forEach(path -> path.getValue().properties().forEach(op -> {
             String name = op.getKey() + " " + path.getKey();
-            if (op.getValue().at("/security/0/bearerAuth").isMissingNode()) {
-                open.add(name);
+            if (!op.getValue().at("/security/0/bearerAuth").isMissingNode()) {
+                bearer.add(name);
+            } else if (!op.getValue().at("/security/0/internalKey").isMissingNode()) {
+                internalKey.add(name);
             } else {
-                secured.add(name);
+                open.add(name);
             }
         }));
 
-        assertThat(secured).hasSize(6).allMatch(n -> n.contains("/api/v1/admin/"));
-        assertThat(open).hasSize(3).noneMatch(n -> n.contains("/admin/"));
+        assertThat(bearer).hasSize(6).allMatch(n -> n.contains("/api/v1/admin/"));
+        assertThat(internalKey).hasSize(2).allMatch(n -> n.contains("/api/v1/internal/"));
+        assertThat(open).hasSize(3).noneMatch(n -> n.contains("/admin/") || n.contains("/internal/"));
     }
 
     @Test

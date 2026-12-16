@@ -49,7 +49,7 @@ More detail: [infrastructure/docker/README.md](infrastructure/docker/README.md).
   restore a product while the shop shows each change. The test product is left deleted at the end.
 - **Exposure:** that only Nginx is public (the BFF port and the services' API docs are not reachable).
 ```bash
-# .env must contain JWT_PRIVATE_KEY / JWT_PUBLIC_KEY (see services/auth-service/README.md) and the seeded admin:
+# .env must contain JWT_PRIVATE_KEY / JWT_PUBLIC_KEY (see services/auth-service/README.md), INTERNAL_API_KEY (openssl rand -hex 24) and the seeded admin:
 #   INITIAL_ADMIN_EMAIL=admin@example.com
 #   INITIAL_ADMIN_PASSWORD=choose-a-password-1
 docker compose up --build -d
