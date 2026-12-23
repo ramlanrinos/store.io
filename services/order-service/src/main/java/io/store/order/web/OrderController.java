@@ -1,0 +1,91 @@
+package io.store.order.web;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Positive;
+
+import io.store.order.docs.OpenApiConfig;
+import io.store.order.order.OrderService;
+
+/** The signed-in customer's own orders (ADR-0008). The customer id always comes from the token. */
+@Tag(name = "Orders", description = "CUSTOMER only: checkout and the signed-in customer's orders")
+@SecurityRequirement(name = OpenApiConfig.BEARER)
+@RestController
+@RequestMapping("/api/v1/orders")
+public class OrderController {
+
+    private final OrderService orders;
+
+    public OrderController(OrderService orders) {
+        this.orders = orders;
+    }
+
+    @Operation(summary = "Check out",
+            description = "Turns the customer's cart into an order. The items come from the cart; only the delivery "
+                    + "address is sent. Stock is reserved all-or-nothing and the prices are Catalog's prices at "
+                    + "this moment. The order is CONFIRMED and the cart is emptied. No payment yet (M5).")
+    @ApiResponse(responseCode = "201", description = "The confirmed order")
+    @ApiResponse(responseCode = "400", description = "Invalid address, or the cart is empty", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "401", description = "No valid token", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "403", description = "Not a customer", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "409", description = "Not enough stock; the problem lists every short product and the order is stored as CANCELLED", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "503", description = "Cart or Catalog could not be reached in time", content = @Content(mediaType = "application/problem+json"))
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public OrderResponse checkout(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CheckoutRequest request) {
+        return OrderResponse.from(orders.checkout(CurrentCustomer.id(jwt), request.shipping().toAddress()));
+    }
+
+    @Operation(summary = "My orders", description = "The customer's orders, newest first, one page at a time.")
+    @ApiResponse(responseCode = "200", description = "A page of orders (page numbers start at 0)")
+    @ApiResponse(responseCode = "400", description = "Invalid page or size", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "401", description = "No valid token", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "403", description = "Not a customer", content = @Content(mediaType = "application/problem+json"))
+    @GetMapping
+    public PageResponse<OrderSummaryResponse> list(@AuthenticationPrincipal Jwt jwt,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        return PageResponse.from(orders.list(CurrentCustomer.id(jwt), page, size), OrderSummaryResponse::from);
+    }
+
+    @Operation(summary = "One order", description = "Status, total, delivery address and the lines with the price at checkout.")
+    @ApiResponse(responseCode = "200", description = "The order")
+    @ApiResponse(responseCode = "401", description = "No valid token", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "403", description = "Not a customer", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "404", description = "No such order, or it belongs to someone else", content = @Content(mediaType = "application/problem+json"))
+    @GetMapping("/{id}")
+    public OrderResponse get(@AuthenticationPrincipal Jwt jwt, @PathVariable @Positive long id) {
+        return OrderResponse.from(orders.get(CurrentCustomer.id(jwt), id));
+    }
+
+    @Operation(summary = "Cancel an order",
+            description = "Only the customer's own CONFIRMED order, and only once. The reserved stock goes back to Catalog.")
+    @ApiResponse(responseCode = "200", description = "The order, now CANCELLED")
+    @ApiResponse(responseCode = "401", description = "No valid token", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "403", description = "Not a customer", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "404", description = "No such order, or it belongs to someone else", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "409", description = "The order is not CONFIRMED (for example already cancelled)", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "503", description = "Catalog could not be reached; the order stays CONFIRMED", content = @Content(mediaType = "application/problem+json"))
+    @PostMapping("/{id}/cancel")
+    public OrderResponse cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable @Positive long id) {
+        return OrderResponse.from(orders.cancel(CurrentCustomer.id(jwt), id));
+    }
+}
