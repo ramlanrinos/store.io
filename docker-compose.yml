@@ -91,6 +91,13 @@ services:
       DB_URL: jdbc:mysql://mysql:3306/${ORDER_DB_NAME}
       DB_USER: ${ORDER_DB_USER}
       DB_PASSWORD: ${ORDER_DB_PASSWORD}
+      # Order only verifies tokens, so it gets the public key and never the private one (ADR-0005).
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?Set JWT_PUBLIC_KEY in .env (see services/auth-service/README.md)}
+      # Shared secret Order sends to Cart's and Catalog's internal APIs (ADR-0008).
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env (see .env.example)}
+      # Checkout reads the cart from Cart and reserves stock in Catalog (inside the Docker network only).
+      CART_URL: http://cart-service:8080
+      CATALOG_URL: http://catalog-service:8080
 
   payment-service:
     <<: *spring-service

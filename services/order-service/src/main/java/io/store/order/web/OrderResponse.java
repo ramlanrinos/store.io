@@ -1,0 +1,32 @@
+package io.store.order.web;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+
+import io.store.order.order.OrderStatus;
+import io.store.order.order.OrderView;
+import io.store.order.order.ShippingAddress;
+
+/** A whole order: status, total (LKR), delivery address and the lines with their price snapshot. */
+public record OrderResponse(long id, OrderStatus status, BigDecimal total, Shipping shipping, List<Item> items,
+        Instant createdAt) {
+
+    public record Shipping(String name, String line1, String line2, String city, String phone) {
+
+        static Shipping from(ShippingAddress a) {
+            return new Shipping(a.name(), a.line1(), a.line2(), a.city(), a.phone());
+        }
+    }
+
+    public record Item(long productId, String name, BigDecimal unitPrice, int quantity, BigDecimal lineTotal) {
+    }
+
+    static OrderResponse from(OrderView view) {
+        return new OrderResponse(view.id(), view.status(), view.total(), Shipping.from(view.shipping()),
+                view.items().stream()
+                        .map(i -> new Item(i.productId(), i.productName(), i.unitPrice(), i.quantity(), i.lineTotal()))
+                        .toList(),
+                view.createdAt());
+    }
+}

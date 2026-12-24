@@ -6,10 +6,36 @@ spring:
     url: ${DB_URL}
     username: ${DB_USER}
     password: ${DB_PASSWORD}
+  jackson:
+    deserialization:
+      accept-float-as-int: false
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: validate   # Flyway owns the schema; Hibernate only checks it
+
+jwt:
+  # Auth's PUBLIC key (base64 of the PEM text, one line). Order only verifies tokens, it never signs them.
+  # No default on purpose: the service refuses to start without it.
+  public-key: ${JWT_PUBLIC_KEY}
+  issuer: ${JWT_ISSUER:store.io-auth}
+
+internal:
+  # Shared secret sent to Cart and Catalog (X-Internal-Key header, ADR-0008). Not a JWT, not for browsers.
+  # No default on purpose: the service refuses to start without it.
+  api-key: ${INTERNAL_API_KEY}
+
+cart:
+  # Where Cart is (its internal API gives the customer's items). No default on purpose.
+  url: ${CART_URL}
+  connect-timeout: ${CART_CONNECT_TIMEOUT:2s}
+  read-timeout: ${CART_READ_TIMEOUT:3s}
+
+catalog:
+  # Where Catalog is (its internal API reserves and releases stock). No default on purpose.
+  url: ${CATALOG_URL}
+  connect-timeout: ${CATALOG_CONNECT_TIMEOUT:2s}
+  read-timeout: ${CATALOG_READ_TIMEOUT:3s}
 
 server:
   port: ${SERVER_PORT:8080}
