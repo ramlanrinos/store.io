@@ -3,8 +3,10 @@ import { AdminProductEditPage, AdminProductNewPage } from "./admin/AdminProductF
 import AdminProductsPage from "./admin/AdminProductsPage";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { RequireRole, VisitorsOnly } from "./auth/guards";
+import { CartProvider, useCart } from "./cart/CartContext";
 import StatusPage from "./StatusPage";
 import AdminHome from "./pages/AdminHome";
+import CartPage from "./pages/CartPage";
 import LoginPage from "./pages/LoginPage";
 import ProductDetailPage from "./pages/ProductDetailPage";
 import ProductListPage from "./pages/ProductListPage";
@@ -12,6 +14,7 @@ import RegisterPage from "./pages/RegisterPage";
 
 function Header() {
   const { user, logout } = useAuth();
+  const { cart } = useCart();
   const navigate = useNavigate();
   return (
     <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-4">
@@ -26,6 +29,7 @@ function Header() {
         <div className="flex items-center gap-3 text-sm">
           <span>{user.role === "ADMIN" ? "Admin" : "Customer"}</span>
           {user.role === "ADMIN" && <Link to="/admin" className="underline">Admin area</Link>}
+          {user.role === "CUSTOMER" && <Link to="/cart" className="underline">Cart ({cart?.itemCount ?? 0})</Link>}
           <button
             onClick={() => void logout().finally(() => navigate("/login", { replace: true }))}
             className="rounded border border-slate-300 px-3 py-1"
@@ -51,33 +55,39 @@ function Narrow() {
 export default function App() {
   return (
     <AuthProvider>
-      <div className="min-h-screen bg-slate-50 text-slate-900">
-        <Header />
-        <main className="mx-auto max-w-5xl px-4 py-8">
-          <Routes>
-            {/* The storefront is public: visitors, customers and admins all browse here. */}
-            <Route path="/" element={<ProductListPage />} />
-            <Route path="/products/:id" element={<ProductDetailPage />} />
-            {/* Admin product management: wide pages, admin only (the BFF and Catalog enforce the role again). */}
-            <Route element={<RequireRole role="ADMIN" />}>
-              <Route path="/admin/products" element={<AdminProductsPage />} />
-              <Route path="/admin/products/new" element={<AdminProductNewPage />} />
-              <Route path="/admin/products/:id/edit" element={<AdminProductEditPage />} />
-            </Route>
-            <Route element={<Narrow />}>
-              <Route element={<VisitorsOnly />}>
-                <Route path="/login" element={<LoginPage />} />
-                <Route path="/register" element={<RegisterPage />} />
+      <CartProvider>
+        <div className="min-h-screen bg-slate-50 text-slate-900">
+          <Header />
+          <main className="mx-auto max-w-5xl px-4 py-8">
+            <Routes>
+              {/* The storefront is public: visitors, customers and admins all browse here. */}
+              <Route path="/" element={<ProductListPage />} />
+              <Route path="/products/:id" element={<ProductDetailPage />} />
+              {/* The cart: customers only (the BFF and Cart enforce the role again). */}
+              <Route element={<RequireRole role="CUSTOMER" />}>
+                <Route path="/cart" element={<CartPage />} />
               </Route>
+              {/* Admin product management: wide pages, admin only (the BFF and Catalog enforce the role again). */}
               <Route element={<RequireRole role="ADMIN" />}>
-                <Route path="/admin" element={<AdminHome />} />
+                <Route path="/admin/products" element={<AdminProductsPage />} />
+                <Route path="/admin/products/new" element={<AdminProductNewPage />} />
+                <Route path="/admin/products/:id/edit" element={<AdminProductEditPage />} />
               </Route>
-              <Route path="/status" element={<StatusPage />} />
-              <Route path="*" element={<p>Page not found.</p>} />
-            </Route>
-          </Routes>
-        </main>
-      </div>
+              <Route element={<Narrow />}>
+                <Route element={<VisitorsOnly />}>
+                  <Route path="/login" element={<LoginPage />} />
+                  <Route path="/register" element={<RegisterPage />} />
+                </Route>
+                <Route element={<RequireRole role="ADMIN" />}>
+                  <Route path="/admin" element={<AdminHome />} />
+                </Route>
+                <Route path="/status" element={<StatusPage />} />
+                <Route path="*" element={<p>Page not found.</p>} />
+              </Route>
+            </Routes>
+          </main>
+        </div>
+      </CartProvider>
     </AuthProvider>
   );
 }
