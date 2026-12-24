@@ -1,0 +1,338 @@
+import request from "supertest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createApp } from "../src/app.js";
+import { loadConfig } from "../src/config.js";
+
+const ORIGIN = "http://localhost:8080";
+const env = {
+  AUTH_URL: "http://auth",
+  CATALOG_URL: "http://catalog",
+  CART_URL: "http://cart",
+  ORDER_URL: "http://order",
+  PAYMENT_URL: "http://payment",
+};
+
+const json = (status: number, body?: unknown) =>
+  new Response(body === undefined ? null : JSON.stringify(body), { status });
+
+interface Call {
+  host: string;
+  method: string;
+  url: URL;
+  headers: Record<string, string>;
+  body?: unknown;
+}
+
+// A fake Auth (login and me) plus a fake Cart and a fake Order. Every call to Cart and Order is recorded.
+let calls: Call[];
+let reply: (call: Call) => Response;
+
+function fakeFetch() {
+  return vi.fn(async (input: string, init: RequestInit = {}) => {
+    const url = new URL(input);
+    const headers = (init.headers ?? {}) as Record<string, string>;
+    const body = init.body ? JSON.parse(init.body as string) : undefined;
+    if (url.host === "auth") {
+      if (url.pathname === "/api/v1/auth/login") {
+        const role = body.email === "a@x.com" ? "ADMIN" : "CUSTOMER";
+        return json(200, { accessToken: `access-${role}`, tokenType: "Bearer", expiresIn: 900, refreshToken: "refresh-1" });
+      }
+      if (url.pathname === "/api/v1/auth/me") {
+        return json(200, { id: "u1", role: headers.Authorization === "Bearer access-ADMIN" ? "ADMIN" : "CUSTOMER" });
+      }
+      return json(404, {});
+    }
+    if (url.host === "cart" || url.host === "order") {
+      const call = { host: url.host, method: init.method ?? "GET", url, headers, body };
+      calls.push(call);
+      return reply(call);
+    }
+    throw new Error(`unexpected host ${url.host}`);
+  });
+}
+
+const makeApp = () => createApp(loadConfig(env));
+
+async function login(app: ReturnType<typeof makeApp>, email: string) {
+  const res = await request(app).post("/bff/auth/login").set("Origin", ORIGIN).send({ email, password: "secret-pass-1" });
+  return (res.headers["set-cookie"] as unknown as string[])[0]!.split(";")[0]!;
+}
+
+beforeEach(() => {
+  calls = [];
+  reply = () => json(200, {});
+  vi.stubGlobal("fetch", fakeFetch());
+});
+afterEach(() => vi.unstubAllGlobals());
+
+type Verb = "get" | "post" | "put" | "delete";
+const ALL: [Verb, string][] = [
+  ["get", "/bff/cart"],
+  ["post", "/bff/cart/items"],
+  ["put", "/bff/cart/items/1"],
+  ["delete", "/bff/cart/items/1"],
+  ["delete", "/bff/cart"],
+  ["post", "/bff/orders"],
+  ["get", "/bff/orders"],
+  ["get", "/bff/orders/1"],
+  ["post", "/bff/orders/1/cancel"],
+];
+
+describe("who may use the cart and order routes", () => {
+  it("answer 401 without a session and call no service", async () => {
+    const app = makeApp();
+    for (const [verb, path] of ALL) {
+      const res = await request(app)[verb](path).set("Origin", ORIGIN).send({});
+      expect(res.status, `${verb} ${path}`).toBe(401);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("answer 403 to an admin and call no service", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "a@x.com");
+    for (const [verb, path] of ALL) {
+      const res = await request(app)[verb](path).set("Origin", ORIGIN).set("Cookie", cookie).send({});
+      expect(res.status, `${verb} ${path}`).toBe(403);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("answer 403 to a state-changing request from another origin", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    for (const [verb, path] of ALL.filter(([v]) => v !== "get")) {
+      const res = await request(app)[verb](path).set("Origin", "http://evil.example").set("Cookie", cookie).send({});
+      expect(res.status, `${verb} ${path}`).toBe(403);
+      const noOrigin = await request(app)[verb](path).set("Cookie", cookie).send({});
+      expect(noOrigin.status, `${verb} ${path} without Origin`).toBe(403);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("answer 403 to a state-changing request that is not JSON", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    const res = await request(app)
+      .post("/bff/orders")
+      .set("Origin", ORIGIN)
+      .set("Cookie", cookie)
+      .type("form")
+      .send("shipping=x");
+    expect(res.status).toBe(403);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("need a JSON body on writes, so body-less calls must send {}", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    const bare = await request(app).delete("/bff/cart/items/1").set("Origin", ORIGIN).set("Cookie", cookie);
+    expect(bare.status).toBe(403);
+    const withBody = await request(app).delete("/bff/cart/items/1").set("Origin", ORIGIN).set("Cookie", cookie).send({});
+    expect(withBody.status).toBe(200);
+  });
+
+  it("allow GET without an Origin header", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    expect((await request(app).get("/bff/cart").set("Cookie", cookie)).status).toBe(200);
+  });
+
+  it("are never cached", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    expect((await request(app).get("/bff/cart").set("Cookie", cookie)).headers["cache-control"]).toBe("no-store");
+    expect((await request(app).get("/bff/orders").set("Cookie", cookie)).headers["cache-control"]).toBe("no-store");
+  });
+});
+
+describe("cart routes", () => {
+  it("forward each call to Cart with the session's access token", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    const send = (verb: Verb, path: string, body?: object) => {
+      const r = request(app)[verb](path).set("Origin", ORIGIN).set("Cookie", cookie);
+      return body ? r.send(body) : r.send({});
+    };
+
+    await send("get", "/bff/cart");
+    await send("post", "/bff/cart/items", { productId: 1, quantity: 2 });
+    await send("put", "/bff/cart/items/1", { quantity: 3 });
+    await send("delete", "/bff/cart/items/1");
+    await send("delete", "/bff/cart");
+
+    expect(calls.map((c) => `${c.method} ${c.host}${c.url.pathname}`)).toEqual([
+      "GET cart/api/v1/cart",
+      "POST cart/api/v1/cart/items",
+      "PUT cart/api/v1/cart/items/1",
+      "DELETE cart/api/v1/cart/items/1",
+      "DELETE cart/api/v1/cart",
+    ]);
+    expect(calls.every((c) => c.headers.Authorization === "Bearer access-CUSTOMER")).toBe(true);
+    expect(calls[1]!.body).toEqual({ productId: 1, quantity: 2 });
+    expect(calls[2]!.body).toEqual({ quantity: 3 });
+    expect(calls[3]!.body).toBeUndefined(); // the {} that satisfied the CSRF guard is not forwarded
+    expect(calls[4]!.body).toBeUndefined();
+  });
+
+  it("pass Cart's answer through unchanged", async () => {
+    const cart = { items: [{ productId: 1, name: "Mouse", unitPrice: 150.5, quantity: 2, lineTotal: 301, available: true }], total: 301, itemCount: 2 };
+    reply = () => json(200, cart);
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    const res = await request(app).get("/bff/cart").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(cart);
+  });
+
+  it("pass Cart's problem details and 204 through unchanged", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+
+    reply = () => json(409, { title: "Cart is full", status: 409, detail: "A cart holds at most 50 products." });
+    const full = await request(app).post("/bff/cart/items").set("Origin", ORIGIN).set("Cookie", cookie).send({ productId: 51, quantity: 1 });
+    expect(full.status).toBe(409);
+    expect(full.headers["content-type"]).toContain("application/problem+json");
+    expect(full.body).toEqual({ title: "Cart is full", status: 409, detail: "A cart holds at most 50 products." });
+
+    reply = () => json(404, { title: "Product not available", status: 404 });
+    expect((await request(app).post("/bff/cart/items").set("Origin", ORIGIN).set("Cookie", cookie).send({ productId: 9, quantity: 1 })).status).toBe(404);
+
+    reply = () => json(503, { title: "Catalog unavailable", status: 503 });
+    expect((await request(app).get("/bff/cart").set("Cookie", cookie)).status).toBe(503);
+
+    reply = () => json(204);
+    const gone = await request(app).delete("/bff/cart").set("Origin", ORIGIN).set("Cookie", cookie).send({});
+    expect(gone.status).toBe(204);
+    expect(gone.text).toBe("");
+  });
+
+  it("answer 404 without calling Cart when the product id is not a number", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    for (const id of ["abc", "..%2Finternal%2Fcarts", "1.5", "-1", "1e3", "99999999999999999999"]) {
+      expect((await request(app).put(`/bff/cart/items/${id}`).set("Origin", ORIGIN).set("Cookie", cookie).send({ quantity: 1 })).status).toBe(404);
+      expect((await request(app).delete(`/bff/cart/items/${id}`).set("Origin", ORIGIN).set("Cookie", cookie).send({})).status).toBe(404);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("answer 502 problem details when Cart is unreachable", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("refused"))));
+    const res = await request(app).get("/bff/cart").set("Cookie", cookie);
+    expect(res.status).toBe(502);
+    expect(res.headers["content-type"]).toContain("application/problem+json");
+    expect(res.body.detail).toBe("Cart service unavailable");
+  });
+});
+
+describe("order routes", () => {
+  const address = { shipping: { name: "Nimal Perera", line1: "12 Galle Road", city: "Colombo", phone: "0771234567" } };
+
+  it("forward each call to Order with the session's access token", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    const w = (verb: Verb, path: string) => request(app)[verb](path).set("Origin", ORIGIN).set("Cookie", cookie);
+
+    await w("post", "/bff/orders").send(address);
+    await w("get", "/bff/orders");
+    await w("get", "/bff/orders/7");
+    await w("post", "/bff/orders/7/cancel").send({});
+
+    expect(calls.map((c) => `${c.method} ${c.host}${c.url.pathname}`)).toEqual([
+      "POST order/api/v1/orders",
+      "GET order/api/v1/orders",
+      "GET order/api/v1/orders/7",
+      "POST order/api/v1/orders/7/cancel",
+    ]);
+    expect(calls.every((c) => c.headers.Authorization === "Bearer access-CUSTOMER")).toBe(true);
+    expect(calls[0]!.body).toEqual(address);
+    expect(calls[3]!.body).toBeUndefined();
+  });
+
+  it("pass the created order, the stock problem and the order pages through unchanged", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    const order = { id: 1, status: "CONFIRMED", total: 400.99, items: [{ productId: 1, name: "Mouse", unitPrice: 150.5, quantity: 2, lineTotal: 301 }] };
+
+    reply = () => json(201, order);
+    const created = await request(app).post("/bff/orders").set("Origin", ORIGIN).set("Cookie", cookie).send(address);
+    expect(created.status).toBe(201);
+    expect(created.body).toEqual(order);
+
+    const problem = {
+      title: "Insufficient stock",
+      status: 409,
+      errors: [{ productId: 3, requested: 5, available: 2, reason: "INSUFFICIENT_STOCK" }],
+    };
+    reply = () => json(409, problem);
+    const short = await request(app).post("/bff/orders").set("Origin", ORIGIN).set("Cookie", cookie).send(address);
+    expect(short.status).toBe(409);
+    expect(short.headers["content-type"]).toContain("application/problem+json");
+    expect(short.body).toEqual(problem);
+
+    const page = { content: [{ id: 1, status: "CONFIRMED", total: 400.99 }], page: 0, size: 20, totalElements: 1, totalPages: 1 };
+    reply = () => json(200, page);
+    expect((await request(app).get("/bff/orders").set("Cookie", cookie)).body).toEqual(page);
+
+    reply = () => json(404, { title: "Order not found", status: 404 });
+    expect((await request(app).get("/bff/orders/99").set("Cookie", cookie)).status).toBe(404);
+    reply = () => json(409, { title: "Order cannot be cancelled", status: 409 });
+    expect((await request(app).post("/bff/orders/1/cancel").set("Origin", ORIGIN).set("Cookie", cookie).send({})).status).toBe(409);
+  });
+
+  it("forward only page and size", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    await request(app).get("/bff/orders?page=2&size=5&customerId=evil&sort=total&status=CANCELLED").set("Cookie", cookie);
+    expect(Object.fromEntries(calls[0]!.url.searchParams)).toEqual({ page: "2", size: "5" });
+  });
+
+  it("answer 404 without calling Order when the order id is not a number", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    for (const id of ["abc", "..%2Fadmin", "1.5", "-1", "99999999999999999999"]) {
+      expect((await request(app).get(`/bff/orders/${id}`).set("Cookie", cookie)).status).toBe(404);
+      expect((await request(app).post(`/bff/orders/${id}/cancel`).set("Origin", ORIGIN).set("Cookie", cookie).send({})).status).toBe(404);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("answer 502 problem details when Order is unreachable", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("refused"))));
+    const res = await request(app).post("/bff/orders").set("Origin", ORIGIN).set("Cookie", cookie).send(address);
+    expect(res.status).toBe(502);
+    expect(res.body.detail).toBe("Order service unavailable");
+  });
+});
+
+describe("internal paths", () => {
+  it("are not reachable through the BFF, and the internal key is never sent", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    const paths = [
+      "/bff/internal/carts/1",
+      "/bff/cart/internal/carts/1",
+      "/bff/cart/api/v1/internal/carts/1",
+      "/bff/orders/internal/stock/reservations",
+      "/bff/api/v1/internal/stock/reservations/1",
+      "/bff/catalog/internal/stock/reservations",
+      "/api/v1/internal/carts/1",
+    ];
+    for (const path of paths) {
+      for (const verb of ["get", "post", "delete"] as const) {
+        const res = await request(app)[verb](path).set("Origin", ORIGIN).set("Cookie", cookie).send({});
+        expect(res.status, `${verb} ${path}`).toBe(404);
+      }
+    }
+    expect(calls).toHaveLength(0);
+
+    // And a normal call carries no internal key header.
+    await request(app).get("/bff/cart").set("Cookie", cookie);
+    expect(Object.keys(calls[0]!.headers).map((h) => h.toLowerCase())).not.toContain("x-internal-key");
+  });
+});

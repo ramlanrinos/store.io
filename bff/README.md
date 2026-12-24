@@ -5,7 +5,7 @@ The Node.js backend-for-frontend (see ADR-0002). It is the only backend the brow
 - **Stack:** Node.js 24 (LTS), TypeScript 5 (strict), Express 5, npm, Vitest (see ADR-0004)
 - **Owns:** the browser session (HttpOnly cookie, from M2), aggregation of data from several services, response shaping
 - **Does not own:** business logic and data storage. Those belong to the Spring Boot services.
-- **Status:** health/status (issue #9) and session routes: register, login, me, logout (issue #37) and the catalog routes (issue #60). The browser holds only an HttpOnly cookie; tokens stay in the BFF.
+- **Status:** health/status (issue #9) and session routes: register, login, me, logout (issue #37) the catalog routes (issue #60) and the cart and order routes (M4). The browser holds only an HttpOnly cookie; tokens stay in the BFF.
 
 ## Endpoints
 | Method | Path | Response |
@@ -27,12 +27,30 @@ The Node.js backend-for-frontend (see ADR-0002). It is the only backend the brow
 | PUT | `/bff/admin/products/{id}` | ADMIN. Replace the editable fields. |
 | DELETE | `/bff/admin/products/{id}` | ADMIN. Soft delete (`204`). |
 | POST | `/bff/admin/products/{id}/restore` | ADMIN. Undo a soft delete. Send `{}` as the body (the CSRF guard needs JSON). |
+| GET | `/bff/cart` | CUSTOMER. The cart with names, prices, stock and totals (Cart's `GET /api/v1/cart`). |
+| POST | `/bff/cart/items` | CUSTOMER. Add a product: `{"productId", "quantity"}`. Body is forwarded as is. |
+| PUT | `/bff/cart/items/{productId}` | CUSTOMER. Set the quantity: `{"quantity"}`. |
+| DELETE | `/bff/cart/items/{productId}` | CUSTOMER. Remove a product (`204`). Send `{}` as the body. |
+| DELETE | `/bff/cart` | CUSTOMER. Empty the cart (`204`). Send `{}` as the body. |
+| POST | `/bff/orders` | CUSTOMER. Check out. Body: `{"shipping": {"name","line1","line2","city","phone"}}`. The items come from the cart. `201` with the order. |
+| GET | `/bff/orders` | CUSTOMER. My orders, newest first. Forwards only `page` and `size`. |
+| GET | `/bff/orders/{id}` | CUSTOMER. One of my orders (`404` if it is not mine). |
+| POST | `/bff/orders/{id}/cancel` | CUSTOMER. Cancel my `CONFIRMED` order. Send `{}` as the body. |
 
 The catalog routes only forward. Catalog does the validation, searching and money handling, and its answers (including
 its `400` and `404` problem details) come back unchanged. Public reads send no token. Admin routes need an ADMIN
 session, then send the session's access token to Catalog, which checks the role again. A product `{id}` must be digits
 only (otherwise `404`), and a repeated query parameter is ignored. If Catalog is down or slow, the answer is `502`
 problem details ("Catalog service unavailable").
+
+The cart and order routes only forward as well. They need a session with the CUSTOMER role (`401` without a session,
+`403` for an admin) and send the session's access token to Cart or Order, which check it again. The customer is the
+token's user, so nothing in the request can name another customer. Totals, limits, stock and prices are decided by the
+services, and their answers (including `409` problem details such as the list of short products) come back
+unchanged. Ids must be digits only (otherwise `404`). The services' internal APIs (`/api/v1/internal/**`) have no
+route here and the BFF never sends the internal key. Writes need a JSON body because of the CSRF guard, so calls
+without a body (remove, empty, cancel) must send `{}`; the BFF does not forward it. If Cart or Order is down or slow,
+the answer is `502` problem details.
 
 `/bff/status` calls `GET /health` on each service in parallel. A service that is unreachable, slow (timeout), or does
 not answer `{"status":"UP"}` is reported as `DOWN`. One bad service never breaks the others. Unknown paths and
@@ -48,7 +66,7 @@ unexpected errors return RFC 7807 problem details.
   (`403` otherwise). This adds to `SameSite=Lax`.
 - **Rate limit:** login and register, per client IP (`RATE_LIMIT_MAX` per minute, then `429`). The BFF trusts one proxy
   hop (Nginx) for the client IP.
-- **Roles:** `/bff/admin/*` needs role ADMIN in the session; Auth checks the role again on its own.
+- **Roles:** `/bff/admin/*` needs role ADMIN and `/bff/cart/*` and `/bff/orders/*` need role CUSTOMER in the session; the services check the role again on their own.
 
 ## Configuration (environment variables)
 | Variable | Meaning | Default |
