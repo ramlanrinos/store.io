@@ -4,7 +4,7 @@ The React app for store.io: the customer storefront and, later, the admin area (
 
 - **Stack:** React 19, TypeScript 5 (strict), Vite, Tailwind CSS 4, Vitest + Testing Library, npm (see ADR-0004)
 - **Talks to:** the Node.js BFF only (never directly to the Spring Boot services)
-- **Status:** register, login and role-based pages (issue #38), the "System status" page and the public storefront (issue #61): product list with search, filters, sorting and paging, and a product detail page. Admin product management (issue #62): list, add, edit, delete (soft) and restore.
+- **Status:** register, login and role-based pages (issue #38), the "System status" page and the public storefront (issue #61): product list with search, filters, sorting and paging, and a product detail page. Admin product management (issue #62): list, add, edit, delete (soft) and restore. Cart (M4): "Add to cart" on the product page, the cart page and a cart count in the header.
 
 ## Pages and routing
 Routing uses `react-router`. A visitor, a customer and an admin see different pages:
@@ -17,6 +17,7 @@ Routing uses `react-router`. A visitor, a customer and an admin see different pa
 | `/admin` | ADMIN | admin home: link to product management and a "Check admin API" button |
 | `/admin/products` | ADMIN | all products including inactive; search, category and status filters, paging; Delete (asks first) and Restore |
 | `/admin/products/new`, `/admin/products/{id}/edit` | ADMIN | one form for adding and editing a product |
+| `/cart` | CUSTOMER | the cart: change quantity, remove, line totals and the total |
 | `/status` | everyone | system status |
 
 The storefront is public: visitors, customers and admins all browse at `/`. The whole search lives in the URL
@@ -32,6 +33,8 @@ before the point, whole-number stock, an `http`/`https` image address) so an obv
 those checks are only a convenience: Catalog decides, and its field errors are shown next to the fields. The price is
 sent as a number built from text that passed the check, so it is exact, and the browser never calculates with money. An
 expired session shows "Your session has expired" with a link to log in.
+
+**Cart (customers only).** The product page shows a quantity (1 to 10) and "Add to cart" to a signed-in customer, "Sign in to add to cart" to a visitor, and nothing to an admin; a product that is out of stock has a disabled button. The header shows "Cart (n)" to customers. All of it goes through `/bff/cart*`: names, current prices, stock, line totals, the cart total and the item count come from the backend and are only formatted here, never calculated. After every change (add, quantity, remove) the app asks for the cart again, and the cart page also asks again on every visit, because stock and prices change. A product that is no longer sold is marked "No longer available", has only Remove and is not in the total. A line with more units than the stock shows "Only N left in stock" (or "Out of stock"). The page has loading, empty and error (with "Try again") states, and a failed change shows a message such as "Your cart is full". Cart errors have their own messages (`describeCartError`), because the login messages in `describeError` would be wrong here. Checkout comes in the next issue.
 
 On start the app calls `GET /bff/auth/me`; `401` means visitor. Login and register go through the BFF, which sets an
 HttpOnly cookie. The app never sees or stores a token. Every POST is sent as JSON (even an empty `{}`), because the BFF's

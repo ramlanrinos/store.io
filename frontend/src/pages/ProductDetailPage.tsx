@@ -2,6 +2,7 @@ import { Link, useParams } from "react-router";
 import { ApiError, describeError } from "../api";
 import { fetchProduct, formatPrice } from "../catalog";
 import { useRemote } from "../useRemote";
+import AddToCart from "./AddToCart";
 import { ProductImage, stockLabel } from "./ProductCard";
 
 function NotFound() {
@@ -34,6 +35,7 @@ export default function ProductDetailPage() {
           <p className="mb-3 text-slate-500">{p.categoryName}</p>
           <p className="mb-1 text-xl font-semibold">{formatPrice(p.price)}</p>
           <p className={`mb-4 text-sm ${p.stockQuantity > 0 ? "text-green-700" : "text-slate-500"}`}>{stockLabel(p)}</p>
+          <div className="mb-4"><AddToCart product={p} /></div>
           <p className="whitespace-pre-line">{p.description}</p>
         </div>
       </div>
