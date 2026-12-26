@@ -47,7 +47,15 @@ More detail: [infrastructure/docker/README.md](infrastructure/docker/README.md).
 - **Catalog:** public browsing (categories, the product list, the page-size cap, search, detail, bad input and unknown ids),
   that a visitor gets `401` and a customer `403` on the admin products API, and that an admin can create, rename, delete and
   restore a product while the shop shows each change. The test product is left deleted at the end.
-- **Exposure:** that only Nginx is public (the BFF port and the services' API docs are not reachable).
+- **Cart and orders (M4):** that visitors get `401` and admins `403` on the cart and orders; that a customer can add to the cart,
+  see a total computed by the backend, check out (an empty address and an empty cart are refused), see the order in the
+  history and detail, and cancel it, with the stock going down and coming back; that another customer gets `404` on that order;
+  and the **last-item case**: two customers check out at the same moment for the last unit and exactly one gets it
+  (`201`) while the other gets `409` "Insufficient stock". It uses its own test products and cancels its test orders.
+- **Exposure:** that only Nginx is public (the BFF port and the services' API docs are not reachable), that the internal Cart,
+  Catalog and Order paths cannot be reached through Nginx, and that Cart and Catalog answer `401` to a missing or wrong
+  `X-Internal-Key`. A browser can never reach a service, so that last check calls the services from inside the Compose
+  network with `docker compose exec` (it prints `SKIP` if Compose is not available; set `COMPOSE="docker compose -p name --env-file file"` if you started the stack that way).
 ```bash
 # .env must contain JWT_PRIVATE_KEY / JWT_PUBLIC_KEY (see services/auth-service/README.md), INTERNAL_API_KEY (openssl rand -hex 24) and the seeded admin:
 #   INITIAL_ADMIN_EMAIL=admin@example.com
@@ -55,7 +63,7 @@ More detail: [infrastructure/docker/README.md](infrastructure/docker/README.md).
 docker compose up --build -d
 INITIAL_ADMIN_EMAIL=admin@example.com INITIAL_ADMIN_PASSWORD=choose-a-password-1 ./scripts/smoke-test.sh
 ```
-It prints `PASS` or `FAIL` for each step and exits with `1` if any step failed. In CI the admin is created with a random
+It prints `PASS` or `FAIL` for each step and exits with `1` if any step failed. The BFF allows 10 register/login calls per minute per address and one run uses about 8, so a second run within the same minute waits (about 60 seconds) for the limit to reset. In CI the admin is created with a random
 password for the job and discarded afterwards.
 
 ## Continuous integration
