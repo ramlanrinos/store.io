@@ -6,7 +6,7 @@ working MVP. Testing, security, CI and documentation apply to every milestone. A
 
 Status legend: ⬜ not started · 🟦 in progress · ✅ done
 
-**Current milestone: none in progress. M4 is done (v0.4.0). M5 starts only after the author approves it.**
+**Current milestone: M5 — Demo payments (🟦 in progress). M4 is done (v0.4.0).**
 
 ---
 
@@ -54,13 +54,13 @@ Status legend: ⬜ not started · 🟦 in progress · ✅ done
 **Not yet:** real payment step, notifications, async messaging.
 **Done when:** a customer completes a purchase, the last item cannot be sold twice, the flow is covered by an e2e test.
 
-## M5 — Demo payments → v0.5.0 ⬜
+## M5 — Demo payments → v0.5.0 🟦
 **Goal:** checkout goes through a simulated payment gateway that behaves like a real one.
-- [ ] Payment Service: success, failure and delayed outcomes · simulated webhook to Order
-- [ ] Idempotency keys against duplicate charges · refunds and transaction history
+- [ ] Payment Service: success, failure and delayed outcomes (demo scenarios, no card data) · signed simulated webhook to Order
+- [ ] Idempotency keys against duplicate charges (and duplicate checkouts) · refunds and transaction history
 - [ ] Order states extended (PENDING_PAYMENT, PAID, FAILED, REFUNDED) · stock released on failure or timeout
 
-**Not yet:** real gateway (Stripe test mode may come later as an extra). No real card data, ever.
+**Not yet:** real gateway (Stripe test mode may come later as an extra), admin-initiated refunds (M6). No real card data, ever.
 **Done when:** pay, fail, retry and refund all work, and sending the same payment request twice charges once.
 
 ## M6 — Admin area and polish → MVP v1.0.0 ⬜
