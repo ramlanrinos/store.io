@@ -105,6 +105,9 @@ export default function CartPage() {
         Total ({cart.itemCount} {cart.itemCount === 1 ? "item" : "items"}):{" "}
         <strong data-testid="cart-total">{formatPrice(cart.total)}</strong>
       </p>
+      <p className="mt-3 text-right">
+        <Link to="/checkout" className="inline-block rounded bg-slate-900 px-4 py-2 text-white">Proceed to checkout</Link>
+      </p>
     </section>
   );
 }
