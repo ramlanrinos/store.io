@@ -5,6 +5,51 @@ and the project uses [Semantic Versioning](https://semver.org/). One entry per t
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
+Milestone 4, cart and checkout: a customer can fill a cart, place an order, see it in the order history and cancel it,
+and the last item in stock can never be sold twice.
+
+### Added
+- **Catalog service:** atomic stock reservation and release (one conditional `UPDATE`, so only one of two buyers of the
+  last item wins), an internal API for Cart and Order that needs the `X-Internal-Key` header.
+- **Cart service:** a customer's cart (product ids and quantities only; name, price and stock are read from Catalog when
+  the cart is shown), add, change, remove and clear, and an internal read for Order. Customers only; visitors get `401`
+  and admins `403`.
+- **Order service:** checkout with a shipping address and a price snapshot per line (the total is computed with
+  `BigDecimal` on the backend), order states `PENDING`, `CONFIRMED` and `CANCELLED`, paged order history, detail and
+  cancel (which releases the stock). Checkout reserves stock first, then confirms, and releases the reservation if
+  anything fails. Every service-to-service call has a timeout.
+- **BFF:** `/bff/cart*` and `/bff/orders*` routes (the customer's token is added on the server side; no business logic).
+- **Frontend:** add to cart on the product page, a cart page, a checkout form with validation and a stock-conflict
+  message, an order confirmation page, order history and order detail with an inline cancel confirmation. A double click
+  on "Place order" sends one request.
+- **Tests and CI:** Cart 72, Order 66 and Catalog 137 tests (Auth 122 and Payment 2 unchanged), 73 BFF and 135 frontend
+  tests. The smoke test now has 95 steps: access rules, a full purchase and cancel with stock checked at each step, the
+  last-item race with two simultaneous checkouts, and a check that internal paths are not reachable through Nginx and
+  need the right key. The first Playwright end-to-end test (register, log in, search, add to cart, check out, view the
+  order, cancel) runs in its own CI job and keeps a screenshot and trace when it fails.
+- **Decision:** ADR-0008 (cart, checkout and stock reservation).
+- New environment variable: `INTERNAL_API_KEY` for Catalog, Cart and Order (required; the same value in all three).
+  Cart and Order also need `JWT_PUBLIC_KEY` and accept `JWT_ISSUER`. Add `INTERNAL_API_KEY` to your local `.env`
+  (for example `openssl rand -hex 24`) before `docker compose up`.
+
+### Changed
+- The frontend header now shows a cart link with the item count and a "My orders" link for customers.
+- The smoke test waits and retries once when the BFF's login rate limit (10 register or login calls a minute) answers
+  `429`.
+
+### Known limitations
+- If Order crashes after reserving stock and before saving the order, that stock stays reserved. A cleanup job comes in M7.
+- One shared `INTERNAL_API_KEY` for all service-to-service calls, with no rotation.
+- The JWT guard is copied into three services (Catalog, Cart, Order), and Auth has its own issuing code.
+- Two simultaneous checkouts by the same customer can create two orders (no idempotency key; M5 adds them).
+- Cancelling needs Catalog: if it is down, cancel answers `503` and the order stays `CONFIRMED`.
+- A checkout that fails for stock is stored as a `CANCELLED` order without lines, and it shows in "My orders".
+- After login a visitor lands on the home page, not back on the product they were viewing.
+- There is no payment step yet (M5), and no emails or notifications.
+- CI can fail from download limits (Maven Central `429`, Docker Hub `500`); there is no retry or cache fix yet.
+
 ## [0.3.0] - 2026-12-12
 
 Milestone 3, browse the catalog: anyone can find and view products, and admins can manage them.

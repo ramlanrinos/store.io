@@ -6,7 +6,7 @@ working MVP. Testing, security, CI and documentation apply to every milestone. A
 
 Status legend: ⬜ not started · 🟦 in progress · ✅ done
 
-**Current milestone: M4 — Cart and checkout (🟦 in progress). M3 is done (v0.3.0).**
+**Current milestone: none in progress. M4 is done (v0.4.0). M5 starts only after the author approves it.**
 
 ---
 
@@ -43,13 +43,13 @@ Status legend: ⬜ not started · 🟦 in progress · ✅ done
 **Not yet:** image CDN, caching, reviews.
 **Done when:** visitors browse and search, admin edits a product and the change is visible, list endpoints always return pages.
 
-## M4 — Cart and checkout (first sellable store) → v0.4.0 🟦
+## M4 — Cart and checkout (first sellable store) → v0.4.0 ✅
 **Goal:** a customer can put products in a cart and place an order.
-- [ ] Cart add / update / remove
-- [ ] Checkout form (address, summary) · Order created with price snapshot
-- [ ] Stock reduced inside a database transaction
-- [ ] Order history and detail · simple order states (PENDING, CONFIRMED, CANCELLED)
-- [ ] First Playwright end-to-end test
+- [x] Cart add / update / remove ✅
+- [x] Checkout form (address, summary) · Order created with price snapshot ✅
+- [x] Stock reduced inside a database transaction ✅
+- [x] Order history and detail · simple order states (PENDING, CONFIRMED, CANCELLED) ✅
+- [x] First Playwright end-to-end test ✅
 
 **Not yet:** real payment step, notifications, async messaging.
 **Done when:** a customer completes a purchase, the last item cannot be sold twice, the flow is covered by an e2e test.

@@ -4,7 +4,7 @@ A mobile-responsive e-commerce platform built as a **full-stack engineering and 
 It uses a microservices architecture with a Node.js backend-for-frontend (BFF), and is developed in small milestones,
 each ending in a working release.
 
-> Status: **Milestone 1 in progress** (walking skeleton) — see [ROADMAP.md](ROADMAP.md) for the current milestone.
+> Status: **Milestone 4 done (v0.4.0): a customer can fill a cart, place an order and cancel it.** See [ROADMAP.md](ROADMAP.md) for what comes next.
 
 ## Architecture at a glance
 
