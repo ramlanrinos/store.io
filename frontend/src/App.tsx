@@ -6,6 +6,10 @@ import { RequireRole, VisitorsOnly } from "./auth/guards";
 import { CartProvider, useCart } from "./cart/CartContext";
 import StatusPage from "./StatusPage";
 import AdminHome from "./pages/AdminHome";
+import CheckoutPage from "./pages/CheckoutPage";
+import OrderConfirmationPage from "./pages/OrderConfirmationPage";
+import OrderDetailPage from "./pages/OrderDetailPage";
+import OrdersPage from "./pages/OrdersPage";
 import CartPage from "./pages/CartPage";
 import LoginPage from "./pages/LoginPage";
 import ProductDetailPage from "./pages/ProductDetailPage";
@@ -30,6 +34,7 @@ function Header() {
           <span>{user.role === "ADMIN" ? "Admin" : "Customer"}</span>
           {user.role === "ADMIN" && <Link to="/admin" className="underline">Admin area</Link>}
           {user.role === "CUSTOMER" && <Link to="/cart" className="underline">Cart ({cart?.itemCount ?? 0})</Link>}
+            {user.role === "CUSTOMER" && <Link to="/orders" className="underline">My orders</Link>}
           <button
             onClick={() => void logout().finally(() => navigate("/login", { replace: true }))}
             className="rounded border border-slate-300 px-3 py-1"
@@ -63,9 +68,13 @@ export default function App() {
               {/* The storefront is public: visitors, customers and admins all browse here. */}
               <Route path="/" element={<ProductListPage />} />
               <Route path="/products/:id" element={<ProductDetailPage />} />
-              {/* The cart: customers only (the BFF and Cart enforce the role again). */}
+              {/* The cart, checkout and orders: customers only (the BFF and Cart enforce the role again). */}
               <Route element={<RequireRole role="CUSTOMER" />}>
                 <Route path="/cart" element={<CartPage />} />
+              <Route path="/checkout" element={<CheckoutPage />} />
+              <Route path="/orders" element={<OrdersPage />} />
+              <Route path="/orders/:id" element={<OrderDetailPage />} />
+              <Route path="/orders/:id/confirmation" element={<OrderConfirmationPage />} />
               </Route>
               {/* Admin product management: wide pages, admin only (the BFF and Catalog enforce the role again). */}
               <Route element={<RequireRole role="ADMIN" />}>
