@@ -111,3 +111,69 @@ jobs:
       - name: Stop the stack
         if: always()
         run: docker compose down -v
+
+  # The first end-to-end test: a real browser (Playwright) buys a product through Nginx and the BFF on a fresh stack.
+  e2e:
+    name: e2e test (Playwright)
+    runs-on: ubuntu-latest
+    needs: [services, node]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # .env.example holds only "change-me" placeholders, so no real secret is involved.
+      - run: cp .env.example .env
+      # The keys are throwaway: generated in this job, used once, masked in the logs, never stored anywhere.
+      - name: Generate throwaway JWT keys
+        run: |
+          KEY=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048)
+          sed -i '/^JWT_PRIVATE_KEY=/d;/^JWT_PUBLIC_KEY=/d' .env
+          echo "JWT_PRIVATE_KEY=$(echo "$KEY" | base64 -w0)" >> .env
+          echo "JWT_PUBLIC_KEY=$(echo "$KEY" | openssl pkey -pubout | base64 -w0)" >> .env
+      - name: Generate a throwaway internal key
+        run: |
+          INTERNAL_KEY="$(openssl rand -hex 24)"
+          echo "::add-mask::$INTERNAL_KEY"
+          sed -i '/^INTERNAL_API_KEY=/d' .env
+          echo "INTERNAL_API_KEY=$INTERNAL_KEY" >> .env
+      - run: docker compose up --build -d
+      - name: Wait until all five services are UP through the frontend and BFF
+        run: |
+          for i in $(seq 1 60); do
+            body=$(curl -s -m 5 http://localhost:8080/bff/status || true)
+            echo "attempt $i: $body"
+            if [ "$(echo "$body" | grep -o '"UP"' | wc -l)" = "5" ]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Stack did not become healthy in time"
+          exit 1
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: e2e/.nvmrc
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: Install the test tools and Chromium
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run the end-to-end test
+        working-directory: e2e
+        run: npx playwright test
+      # On failure the screenshot and the trace of the failed test (and the HTML report) are kept for 7 days.
+      - name: Keep the report, screenshots and traces when something failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-failure
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 7
+      - name: Show logs when something failed
+        if: failure()
+        run: docker compose ps && docker compose logs --tail=100
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v

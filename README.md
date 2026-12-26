@@ -40,6 +40,11 @@ Stop with `docker compose down` (add `-v` to also delete the database data).
 Port 8080 or 3306 already used on your machine? Set `FRONTEND_PORT` or `MYSQL_HOST_PORT` in `.env`.
 More detail: [infrastructure/docker/README.md](infrastructure/docker/README.md).
 
+## End-to-end test (browser)
+`e2e/` holds a Playwright test that buys a product in a real browser against the running stack (register, browse, add to
+cart, check out, see the order, cancel it). See [e2e/README.md](e2e/README.md) for how to run it and read a failure trace.
+In CI it is the job `e2e test (Playwright)`.
+
 ## Smoke test
 `scripts/smoke-test.sh` uses the running stack like a browser would. It needs only `bash` and `curl`. It checks:
 - **Auth:** it registers a customer, logs in, checks `/me`, checks that a customer gets `403` and the seeded admin `200` on
@@ -73,6 +78,7 @@ password for the job and discarded afterwards.
 - BFF and frontend: typecheck, tests and build
 - a smoke test that runs `docker compose up --build`, waits until all five services are UP through the BFF, and then runs
   `scripts/smoke-test.sh` (see below)
+- an end-to-end test: a fresh stack, then a Playwright test in Chromium that buys a product (see `e2e/README.md`)
 
 A pull request is merged only when these checks are green.
 
