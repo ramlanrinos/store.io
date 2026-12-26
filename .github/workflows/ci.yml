@@ -103,7 +103,7 @@ jobs:
           done
           echo "Stack did not become healthy in time"
           exit 1
-      - name: Smoke test - auth, public catalog and admin product edits through Nginx and the BFF
+      - name: Smoke test - auth, catalog, cart, checkout and the last-item case through Nginx and the BFF
         run: ./scripts/smoke-test.sh
       - name: Show logs when something failed
         if: failure()

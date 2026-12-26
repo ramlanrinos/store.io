@@ -3,11 +3,16 @@
 #   - Auth: register, log in, role checks, logout (Nginx -> BFF -> Auth service -> MySQL)
 #   - Catalog: public browsing, the admin rules, and an admin editing a product that the shop then shows
 #     (Nginx -> BFF -> Catalog service -> MySQL, with the real seed data and the real JWT check)
+#   - Cart and orders: add to cart, checkout, history, cancel, stock going down and back up, and the last-item case
+#     (two customers check out at the same moment, exactly one gets it). Test products and orders are cleaned up.
+#   - Exposure: the internal Catalog and Cart paths are not reachable through Nginx, and the services reject a
+#     missing or wrong X-Internal-Key (checked from inside the Compose network with `docker compose exec`)
 #
 # Needs the stack running (docker compose up --build) and a seeded admin:
 #   INITIAL_ADMIN_EMAIL and INITIAL_ADMIN_PASSWORD must be set in the environment of this script
 #   AND have been set in .env when the stack started (the Auth service creates that admin at start-up).
-# Optional: BASE_URL (default http://localhost:${FRONTEND_PORT:-8080}).
+# Optional: BASE_URL (default http://localhost:${FRONTEND_PORT:-8080}); COMPOSE (default `docker compose`, for example
+# `docker compose -p myproject --env-file my.env` when the stack was started that way).
 # Uses only bash and curl (grep and sed pick values out of JSON). Prints PASS/FAIL per step and exits 1 if any step failed.
 
 set -u
@@ -168,6 +173,146 @@ expect_status "an admin delete from another origin is refused" 403
 # Clean finish: leave the test product soft-deleted, so the shop is back to the seed data
 call DELETE "/bff/admin/products/${NEW_ID:-0}" "$AJAR"
 expect_status "the test product is removed again" 204
+
+# 7d. Cart and checkout (M4): buying, cancelling and the last item.
+# Uses its own test products, so the seed data is not touched. Every run uses new customers and new products,
+# and the test products are deleted (soft) and the test orders cancelled at the end, so later runs are not affected.
+SHIPPING='{"shipping":{"name":"Smoke Tester","line1":"1 Test Road","city":"Colombo","phone":"0771234567"}}'
+stock_of() { # PRODUCT_ID -> the public stock number of that product
+  call GET "/bff/catalog/products/$1" "$NOJAR"
+  json_number stockQuantity
+}
+# The BFF allows 10 register/login calls a minute per address (429 after that). A run uses most of them, so when
+# a second run starts within the same minute, wait for the window to pass and try again.
+call_auth() { # PATH JAR BODY
+  call POST "$1" "$2" "$3"
+  if [ "$STATUS" = "429" ]; then echo "      (rate limited, waiting 61 s)"; sleep 61; call POST "$1" "$2" "$3"; fi
+}
+new_customer() { # LABEL JAR -> registers and logs in a fresh customer
+  local email="smoke-$1-$(date +%s)-$RANDOM@example.com"
+  call_auth /bff/auth/register "$NOJAR" "{\"email\":\"$email\",\"password\":\"$CUSTOMER_PASSWORD\"}"
+  call_auth /bff/auth/login "$2" "{\"email\":\"$email\",\"password\":\"$CUSTOMER_PASSWORD\"}"
+  [ "$STATUS" = "200" ] || fail "could not log in the $1 customer: $STATUS"
+}
+test_product() { # NAME STOCK -> creates an active test product, sets BUY_ID
+  call POST /bff/admin/products "$AJAR" "{\"categoryId\":1,\"name\":\"$1\",\"description\":\"Created by the smoke test.\",\"price\":1234.50,\"stockQuantity\":$2}"
+  BUY_ID=$(json_number id)
+}
+OTHER_JAR="$WORK/other.jar"; THIRD_JAR="$WORK/third.jar"; : > "$OTHER_JAR"; : > "$THIRD_JAR"
+
+# Who may use the cart and the orders
+call GET /bff/cart "$NOJAR";                expect_status "a visitor on the cart is refused" 401
+call GET /bff/orders "$NOJAR";              expect_status "a visitor on the orders is refused" 401
+call GET /bff/cart "$AJAR";                 expect_status "an admin on the cart is refused" 403
+call GET /bff/orders "$AJAR";               expect_status "an admin on the orders is refused" 403
+
+BUY="SmokeBuy-$RANDOM$RANDOM"
+test_product "$BUY" 5
+BUY_PRODUCT=$BUY_ID
+[ -n "$BUY_PRODUCT" ] && pass "admin creates the product to buy (stock 5)" || fail "could not create the product to buy"
+
+# A full purchase and a cancel
+call POST /bff/cart/items "$CJAR" "{\"productId\":${BUY_PRODUCT:-0},\"quantity\":11}"
+expect_status "a quantity above 10 is refused" 400
+call POST /bff/cart/items "$CJAR" "{\"productId\":${BUY_PRODUCT:-0},\"quantity\":2}"
+expect_status "customer adds 2 to the cart" 200
+call GET /bff/cart "$CJAR"
+expect_status "customer views the cart" 200
+expect_body "the cart total is computed by the backend (2 x 1234.50)" '"total":2469'
+call POST /bff/orders "$CJAR" '{"shipping":{"name":"","line1":"","city":"","phone":""}}'
+expect_status "checkout with an empty address is refused" 400
+call POST /bff/orders "$CJAR" "$SHIPPING"
+expect_status "customer checks out" 201
+expect_body "the order is CONFIRMED" '"status":"CONFIRMED"'
+expect_body "the order total is computed by the backend" '"total":2469'
+ORDER_ID=$(json_number id)
+[ "$(stock_of "${BUY_PRODUCT:-0}")" = "3" ] && pass "stock went from 5 to 3" || fail "stock should be 3 after buying 2"
+call GET /bff/cart "$CJAR"
+expect_body "the cart is empty after checkout" '"itemCount":0'
+call POST /bff/orders "$CJAR" "$SHIPPING"
+expect_status "checkout with an empty cart is refused" 400
+call GET /bff/orders "$CJAR"
+expect_status "order history" 200
+expect_body "the history lists the order" "\"id\":${ORDER_ID:-0}"
+call GET "/bff/orders/${ORDER_ID:-0}" "$CJAR"
+expect_status "order detail" 200
+expect_body "the detail has the product name and the price paid" "$BUY"
+new_customer other "$OTHER_JAR"
+call GET "/bff/orders/${ORDER_ID:-0}" "$OTHER_JAR"
+expect_status "another customer cannot see the order" 404
+call POST "/bff/orders/${ORDER_ID:-0}/cancel" "$OTHER_JAR"
+expect_status "another customer cannot cancel the order" 404
+call POST "/bff/orders/${ORDER_ID:-0}/cancel" "$CJAR"
+expect_status "customer cancels the order" 200
+expect_body "the order is CANCELLED" '"status":"CANCELLED"'
+[ "$(stock_of "${BUY_PRODUCT:-0}")" = "5" ] && pass "cancel put the stock back to 5" || fail "stock should be 5 after the cancel"
+call POST "/bff/orders/${ORDER_ID:-0}/cancel" "$CJAR"
+expect_status "a second cancel is refused" 409
+
+# The last item: two customers check out at the same moment, exactly one gets it
+LAST="SmokeLast-$RANDOM$RANDOM"
+test_product "$LAST" 1
+LAST_PRODUCT=$BUY_ID
+[ -n "$LAST_PRODUCT" ] && pass "admin creates the last-item product (stock 1)" || fail "could not create the last-item product"
+new_customer third "$THIRD_JAR"
+call POST /bff/cart/items "$OTHER_JAR" "{\"productId\":${LAST_PRODUCT:-0},\"quantity\":1}"
+expect_status "the second customer adds the last item" 200
+call POST /bff/cart/items "$THIRD_JAR" "{\"productId\":${LAST_PRODUCT:-0},\"quantity\":1}"
+expect_status "the third customer adds the last item" 200
+race() { # JAR OUTPUT_PREFIX -> a checkout in the background
+  ( curl -s -m 20 -X POST -o "$2.body" -w '%{http_code}' -b "$1" -H 'Content-Type: application/json' \
+      -H "Origin: $ORIGIN" --data "$SHIPPING" "$BASE/bff/orders" > "$2.status" 2>/dev/null || echo 000 > "$2.status" ) &
+}
+race "$OTHER_JAR" "$WORK/race-a"
+race "$THIRD_JAR" "$WORK/race-b"
+wait
+RACE_A=$(cat "$WORK/race-a.status"); RACE_B=$(cat "$WORK/race-b.status")
+if { [ "$RACE_A" = "201" ] && [ "$RACE_B" = "409" ]; } || { [ "$RACE_A" = "409" ] && [ "$RACE_B" = "201" ]; }; then
+  pass "exactly one of two simultaneous checkouts got the last item ($RACE_A and $RACE_B)"
+else
+  fail "the last item: expected one 201 and one 409, got $RACE_A and $RACE_B"
+fi
+if [ "$RACE_A" = "201" ]; then WINNER_JAR="$OTHER_JAR"; LOSER_BODY="$WORK/race-b.body"; WINNER_BODY="$WORK/race-a.body"
+else WINNER_JAR="$THIRD_JAR"; LOSER_BODY="$WORK/race-a.body"; WINNER_BODY="$WORK/race-b.body"; fi
+grep -q 'Insufficient stock' "$LOSER_BODY" && pass "the loser is told 'Insufficient stock'" || fail "the loser's answer: $(head -c 300 "$LOSER_BODY")"
+cp "$WINNER_BODY" "$WORK/body"
+WIN_ORDER=$(json_number id)
+[ "$(stock_of "${LAST_PRODUCT:-0}")" = "0" ] && pass "the last item is sold out (stock 0, never negative)" || fail "stock should be exactly 0"
+call POST "/bff/orders/${WIN_ORDER:-0}/cancel" "$WINNER_JAR"
+expect_status "the winner cancels the order" 200
+[ "$(stock_of "${LAST_PRODUCT:-0}")" = "1" ] && pass "cancel put the last item back (stock 1)" || fail "stock should be 1 after the cancel"
+
+# Clean finish: the test products are deleted (soft); the test orders are all cancelled
+call DELETE "/bff/admin/products/${BUY_PRODUCT:-0}" "$AJAR";  expect_status "the buying test product is removed" 204
+call DELETE "/bff/admin/products/${LAST_PRODUCT:-0}" "$AJAR"; expect_status "the last-item test product is removed" 204
+
+# 7e. The internal APIs (ADR-0008) are for the services only.
+# Nginx forwards only /bff/, so every other path falls back to the React page (no JSON), and the BFF has no route for them.
+call GET /api/v1/internal/carts/00000000-0000-0000-0000-000000000000 "$NOJAR"
+expect_no_body "the Cart internal API is not reachable through Nginx" '"items"'
+call POST /api/v1/internal/stock/reservations "$NOJAR" '{}'
+expect_no_body "the Catalog internal API is not reachable through Nginx" '"title"'
+call GET /bff/internal/carts/1 "$NOJAR"
+expect_status "the BFF has no route to the internal API" 404
+call GET /api/v1/orders "$NOJAR"
+expect_no_body "the Order API is not reachable through Nginx" '"content"'
+
+# The services reject a missing or wrong internal key. A browser can never reach a service, so the call is made
+# from inside the Compose network (the BFF container has Node). Skipped when Compose is not available here.
+COMPOSE="${COMPOSE:-docker compose}"
+if $COMPOSE ps -q bff 2>/dev/null | grep -q .; then
+  internal_status() { # METHOD URL [KEY]
+    $COMPOSE exec -T bff node -e "const [m,u,k]=process.argv.slice(1);fetch(u,{method:m,headers:{'Content-Type':'application/json',...(k?{'X-Internal-Key':k}:{})},body:m==='GET'?undefined:'{}'}).then(r=>console.log(r.status)).catch(()=>console.log('000'))" "$@" 2>/dev/null | tr -d '\r\n'
+  }
+  CART_URL="http://cart-service:8080/api/v1/internal/carts/00000000-0000-0000-0000-000000000000"
+  CATALOG_URL="http://catalog-service:8080/api/v1/internal/stock/reservations"
+  [ "$(internal_status GET "$CART_URL")" = "401" ] && pass "Cart: no internal key is rejected (401)" || fail "Cart accepted a request without the internal key"
+  [ "$(internal_status GET "$CART_URL" wrong-key-0123456789)" = "401" ] && pass "Cart: a wrong internal key is rejected (401)" || fail "Cart accepted a wrong internal key"
+  [ "$(internal_status POST "$CATALOG_URL")" = "401" ] && pass "Catalog: no internal key is rejected (401)" || fail "Catalog accepted a request without the internal key"
+  [ "$(internal_status POST "$CATALOG_URL" wrong-key-0123456789)" = "401" ] && pass "Catalog: a wrong internal key is rejected (401)" || fail "Catalog accepted a wrong internal key"
+else
+  echo "SKIP  internal-key checks (docker compose is not available for this stack here)"
+fi
 
 # 8. Logout ends the session
 call POST /bff/auth/logout "$CJAR"
