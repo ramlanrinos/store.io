@@ -96,6 +96,23 @@ class PaymentConcurrencyIntegrationTest {
         assertThat(count(7003)).isEqualTo(1);
     }
 
+    @Test
+    void tenRefundsAtTheSameMomentWriteExactlyOneRefund() throws Exception {
+        long paymentId = service.create("race-refund-key",
+                new NewPayment(7101, UUID.randomUUID(), new BigDecimal("300.00"), Scenario.SUCCESS)).payment().getId();
+
+        List<Outcome> outcomes = runTogether(10, i -> () -> new PaymentResult(service.refund(paymentId), false));
+
+        // Every call is answered "refunded": one did the work, the other nine were repeats.
+        assertThat(outcomes).allMatch(o -> o.result != null && o.error == null);
+        assertThat(outcomes).allMatch(o -> o.result.payment().getStatus() == PaymentStatus.REFUNDED);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM transactions WHERE payment_id = ? AND type = 'REFUND'", Integer.class, paymentId))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE id = ?", String.class, paymentId))
+                .isEqualTo("REFUNDED");
+    }
+
     // ---- helpers ----
 
     private record Outcome(PaymentResult result, Throwable error) {

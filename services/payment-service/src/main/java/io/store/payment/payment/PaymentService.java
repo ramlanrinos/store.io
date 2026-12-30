@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -20,10 +21,15 @@ public class PaymentService {
 
     private final PaymentRepository payments;
     private final PaymentWriter writer;
+    private final PaymentRefunder refunder;
+    private final PaymentTransactionRepository transactions;
 
-    PaymentService(PaymentRepository payments, PaymentWriter writer) {
+    PaymentService(PaymentRepository payments, PaymentWriter writer, PaymentRefunder refunder,
+            PaymentTransactionRepository transactions) {
         this.payments = payments;
         this.writer = writer;
+        this.refunder = refunder;
+        this.transactions = transactions;
     }
 
     public PaymentResult create(String idempotencyKey, NewPayment request) {
@@ -54,6 +60,28 @@ public class PaymentService {
         return payments.findByIdempotencyKey(idempotencyKey)
                 .map(winner -> replay(winner, hash))
                 .orElseThrow(() -> new OrderAlreadyPaidException(request.orderId()));
+    }
+
+    /**
+     * Refunds the full amount of a successful payment (ADR-0009). Safe to repeat: a payment that is already refunded
+     * is simply returned again and nothing is written. A payment that was never successful is refused.
+     */
+    public Payment refund(long id) {
+        Payment payment = payments.findById(id).orElseThrow(PaymentNotFoundException::new);
+        refunder.refund(id, payment.getAmount());
+        // Read again: whether this call won the race, lost it or came late, the payment is REFUNDED by now, or it
+        // never could be (pending or failed). Reading the answer from the database covers all three cases.
+        Payment current = payments.findById(id).orElseThrow(PaymentNotFoundException::new);
+        if (current.getStatus() != PaymentStatus.REFUNDED) {
+            throw new PaymentNotRefundableException(id, current.getStatus());
+        }
+        return current;
+    }
+
+    /** The history of one payment of this customer (charge, then refund). Someone else's id gives the same 404. */
+    public List<PaymentTransaction> transactionsForCustomer(long id, UUID customerId) {
+        getForCustomer(id, customerId);
+        return transactions.findByPaymentIdOrderByIdAsc(id);
     }
 
     public Payment get(long id) {

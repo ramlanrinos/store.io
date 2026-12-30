@@ -1,5 +1,7 @@
 package io.store.payment.web;
 
+import java.util.List;
+
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -37,5 +39,18 @@ public class PaymentController {
     @GetMapping("/{id}")
     public PaymentResponse get(@PathVariable long id, @AuthenticationPrincipal Jwt jwt) {
         return PaymentResponse.from(payments.getForCustomer(id, CurrentCustomer.id(jwt)));
+    }
+
+    @Operation(summary = "Read the history of one of my payments",
+            description = "The charge and, after a refund, the refund, oldest first. Someone else's payment gives "
+                    + "404, exactly like an id that does not exist.")
+    @ApiResponse(responseCode = "200", description = "The payment's transactions")
+    @ApiResponse(responseCode = "401", description = "No valid token", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "403", description = "Not a customer", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "404", description = "Not found (or not yours)", content = @Content(mediaType = "application/problem+json"))
+    @GetMapping("/{id}/transactions")
+    public List<TransactionResponse> transactions(@PathVariable long id, @AuthenticationPrincipal Jwt jwt) {
+        return payments.transactionsForCustomer(id, CurrentCustomer.id(jwt)).stream()
+                .map(TransactionResponse::from).toList();
     }
 }

@@ -41,4 +41,15 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             where p.id = :id and p.scenario = io.store.payment.payment.Scenario.DELAYED
               and p.status = io.store.payment.payment.PaymentStatus.PENDING""")
     int markDelayedSucceeded(@Param("id") long id);
+
+    /**
+     * SUCCEEDED to REFUNDED, only if the payment is still SUCCEEDED. REFUNDED is not a live status, so the same
+     * statement clears active_order_id (a bulk UPDATE does not run the entity's own setStatus logic). Returns 1 for
+     * the winner and 0 for anyone who came too late or whose payment was never SUCCEEDED.
+     */
+    @Modifying
+    @Query("""
+            update Payment p set p.status = io.store.payment.payment.PaymentStatus.REFUNDED, p.activeOrderId = null
+            where p.id = :id and p.status = io.store.payment.payment.PaymentStatus.SUCCEEDED""")
+    int markRefunded(@Param("id") long id);
 }
