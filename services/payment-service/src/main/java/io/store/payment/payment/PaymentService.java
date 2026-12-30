@@ -35,17 +35,25 @@ public class PaymentService {
         // An order that already has a pending or successful payment takes no new charge at all, whatever the
         // scenario. (The unique index below is the safety net for requests that arrive at the same moment.)
         if (payments.existsByActiveOrderId(request.orderId())) {
-            throw new OrderAlreadyPaidException(request.orderId());
+            return replayOrConflict(idempotencyKey, hash, request);
         }
         try {
             return new PaymentResult(writer.insert(idempotencyKey, hash, request), true);
         } catch (DataIntegrityViolationException e) {
-            // A unique constraint said no. Either another request with this key won the race (then this is a
-            // replay), or the order already has a live payment under a different key (then it is a conflict).
-            return payments.findByIdempotencyKey(idempotencyKey)
-                    .map(winner -> replay(winner, hash))
-                    .orElseThrow(() -> new OrderAlreadyPaidException(request.orderId()));
+            // A unique constraint said no.
+            return replayOrConflict(idempotencyKey, hash, request);
         }
+    }
+
+    /**
+     * The order already has a live payment, or the database refused our insert. Look the key up once more:
+     * if it exists now, an identical request won the race a moment ago and this one is a replay (or a 422 if the
+     * request differs). Only when the key is still unknown is this a different request for a paid order (409).
+     */
+    private PaymentResult replayOrConflict(String idempotencyKey, String hash, NewPayment request) {
+        return payments.findByIdempotencyKey(idempotencyKey)
+                .map(winner -> replay(winner, hash))
+                .orElseThrow(() -> new OrderAlreadyPaidException(request.orderId()));
     }
 
     public Payment get(long id) {
