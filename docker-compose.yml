@@ -98,6 +98,10 @@ services:
       # Checkout reads the cart from Cart and reserves stock in Catalog (inside the Docker network only).
       CART_URL: http://cart-service:8080
       CATALOG_URL: http://catalog-service:8080
+      # Pay attempts and refunds go to Payment (ADR-0009). Payment signs its webhooks to Order with the same secret.
+      PAYMENT_URL: http://payment-service:8080
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?Set PAYMENT_WEBHOOK_SECRET in .env (see .env.example)}
+      PAYMENT_MAX_ATTEMPTS: ${PAYMENT_MAX_ATTEMPTS:-3}
 
   payment-service:
     <<: *spring-service

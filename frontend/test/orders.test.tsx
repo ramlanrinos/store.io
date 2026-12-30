@@ -16,7 +16,7 @@ const catalog: Record<number, Item> = {
 const shipping = { name: "Nimal Perera", line1: "12 Galle Road", line2: null, city: "Colombo", phone: "0771234567" };
 
 interface FakeOrder {
-  id: number; status: "PENDING" | "CONFIRMED" | "CANCELLED"; total: number; shipping: typeof shipping;
+  id: number; status: "PENDING" | "PENDING_PAYMENT" | "PAID" | "FAILED" | "CANCELLED" | "REFUNDED"; total: number; shipping: typeof shipping;
   items: { productId: number; name: string; unitPrice: number; quantity: number; lineTotal: number }[]; createdAt: string;
 }
 
@@ -39,7 +39,7 @@ function cartJson() {
   return { items, total: live.reduce((s, i) => s + i.lineTotal!, 0), itemCount: live.reduce((s, i) => s + i.quantity, 0) };
 }
 
-const makeOrder = (id: number, status: FakeOrder["status"] = "CONFIRMED", withItems = true): FakeOrder => ({
+const makeOrder = (id: number, status: FakeOrder["status"] = "PENDING_PAYMENT", withItems = true): FakeOrder => ({
   id, status, total: withItems ? 3780 : 0, shipping, createdAt: "2026-12-24T10:15:00Z",
   items: withItems ? [{ productId: 7, name: "Wireless Optical Mouse", unitPrice: 1890, quantity: 2, lineTotal: 3780 }] : [],
 });
@@ -202,7 +202,7 @@ describe("checkout page", () => {
     fill(validAddress);
     fireEvent.click(screen.getByRole("button", { name: "Place order" }));
 
-    expect(await screen.findByRole("heading", { name: /Your order is confirmed/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Your order is placed/ })).toBeInTheDocument();
     expect(where()).toBe("/orders/1/confirmation");
     expect(posts()[0]!.body).toEqual({ shipping: { name: "Nimal Perera", line1: "12 Galle Road", city: "Colombo", phone: "0771234567" } });
     expect(screen.getByText("Wireless Optical Mouse")).toBeInTheDocument();
@@ -216,7 +216,7 @@ describe("checkout page", () => {
     await screen.findByRole("button", { name: "Place order" });
     fill({ ...validAddress, line2: "Flat 3" });
     fireEvent.click(screen.getByRole("button", { name: "Place order" }));
-    await screen.findByRole("heading", { name: /Your order is confirmed/ });
+    await screen.findByRole("heading", { name: /Your order is placed/ });
     expect(posts()[0]!.body.shipping.line2).toBe("Flat 3");
   });
 
@@ -235,7 +235,7 @@ describe("checkout page", () => {
     expect(screen.getByRole("button", { name: "Placing order…" })).toBeDisabled();
     orders.push(makeOrder(1));
     await act(async () => finish());
-    await screen.findByRole("heading", { name: /Your order is confirmed/ });
+    await screen.findByRole("heading", { name: /Your order is placed/ });
     expect(posts()).toHaveLength(1);
   });
 
@@ -298,7 +298,7 @@ describe("order confirmation page", () => {
   it("shows the order after a refresh and answers 'not found' for an unknown or foreign order", async () => {
     orders = [makeOrder(1)];
     open("/orders/1/confirmation");
-    expect(await screen.findByRole("heading", { name: /Your order is confirmed/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Your order is placed/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View order" })).toHaveAttribute("href", "/orders/1");
   });
 
@@ -327,7 +327,7 @@ describe("order history", () => {
     expect(rows[0]).toHaveTextContent("Cancelled");
     expect(rows[0]).toHaveTextContent("0.00");
     expect(rows[1]).toHaveTextContent("Order #1");
-    expect(rows[1]).toHaveTextContent("Confirmed");
+    expect(rows[1]).toHaveTextContent("Awaiting payment");
     expect(rows[1]).toHaveTextContent("3,780.00");
     expect(within(rows[1]!).getByRole("link", { name: "Order #1" })).toHaveAttribute("href", "/orders/1");
   });
@@ -358,7 +358,7 @@ describe("order detail and cancel", () => {
     orders = [makeOrder(1)];
     open("/orders/1");
     expect(await screen.findByRole("heading", { name: "Order #1" })).toBeInTheDocument();
-    expect(screen.getByText("Confirmed")).toBeInTheDocument();
+    expect(screen.getByText("Awaiting payment")).toBeInTheDocument();
     expect(screen.getByText(/1,890\.00 × 2/)).toBeInTheDocument();
     expect(screen.getByTestId("order-total")).toHaveTextContent("3,780.00");
     expect(screen.getByText("12 Galle Road")).toBeInTheDocument();
@@ -384,7 +384,7 @@ describe("order detail and cancel", () => {
     expect(await screen.findByText("Cancelled")).toBeInTheDocument();
     expect(requests.find((r) => r.path === "/bff/orders/1/cancel")).toMatchObject({ method: "POST" });
     expect(screen.queryByRole("button", { name: "Cancel order" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Confirmed")).not.toBeInTheDocument();
+    expect(screen.queryByText("Awaiting payment")).not.toBeInTheDocument();
   });
 
   it("offers no cancel button for an order that is already cancelled, and explains an order without items", async () => {
@@ -402,7 +402,7 @@ describe("order detail and cancel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Yes, cancel order" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("can no longer be changed");
-    expect(screen.getByText("Confirmed")).toBeInTheDocument();
+    expect(screen.getByText("Awaiting payment")).toBeInTheDocument();
   });
 
   it("says the order is unchanged when the shop is busy (503) and allows another try", async () => {
@@ -413,7 +413,7 @@ describe("order detail and cancel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Yes, cancel order" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("nothing was changed");
-    expect(screen.getByText("Confirmed")).toBeInTheDocument();
+    expect(screen.getByText("Awaiting payment")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel order" })).toBeInTheDocument();
   });
 

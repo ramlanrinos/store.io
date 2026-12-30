@@ -3,12 +3,14 @@ package io.store.order;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -42,29 +44,32 @@ class FlywayMigrationTest {
     @Test
     void allMigrationsAreApplied() {
         Integer applied = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('1', '2', '3') AND success = 1",
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('1', '2', '3', '4') AND success = 1",
                 Integer.class);
-        assertThat(applied).isEqualTo(3);
+        assertThat(applied).isEqualTo(4);
     }
 
     @Test
     void databaseRejectsAnUnknownStatus() {
         assertThatThrownBy(() -> insertOrder("SHIPPED", "10.00")).isInstanceOf(DataAccessException.class)
                 .hasMessageContaining("ck_orders_status");
-        insertOrder("PENDING", "0.00");
-        insertOrder("CONFIRMED", "10.00");
-        insertOrder("CANCELLED", "0.00");
+        for (String status : new String[] {"PENDING", "PENDING_PAYMENT", "PAID", "FAILED", "CANCELLED", "REFUNDED"}) {
+            insertOrder(status, "10.00");
+        }
+        // CONFIRMED is retired (ADR-0009): the migration turned old rows into PAID and the table refuses new ones.
+        assertThatThrownBy(() -> insertOrder("CONFIRMED", "10.00")).isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("ck_orders_status");
     }
 
     @Test
     void databaseRejectsANegativeTotal() {
-        assertThatThrownBy(() -> insertOrder("CONFIRMED", "-1.00")).isInstanceOf(DataAccessException.class)
+        assertThatThrownBy(() -> insertOrder("PAID", "-1.00")).isInstanceOf(DataAccessException.class)
                 .hasMessageContaining("ck_orders_total");
     }
 
     @Test
     void orderLinesAreChecked() {
-        long orderId = insertOrder("CONFIRMED", "10.00");
+        long orderId = insertOrder("PAID", "10.00");
         insertItem(orderId, 1, "9.99", 1);
 
         assertThatThrownBy(() -> insertItem(orderId, 1, "9.99", 2)).isInstanceOf(DataAccessException.class)
@@ -75,6 +80,45 @@ class FlywayMigrationTest {
                 .hasMessageContaining("ck_order_items_price");
         assertThatThrownBy(() -> insertItem(987654321L, 4, "1.00", 1)).isInstanceOf(DataAccessException.class)
                 .hasMessageContaining("fk_order_items_order");
+    }
+
+    @Test
+    void paymentColumnsStartEmptyAndFailedAttemptsCannotBeNegative() {
+        long id = insertOrder("PENDING_PAYMENT", "10.00");
+        assertThat(jdbc.queryForObject("SELECT failed_attempts FROM orders WHERE id = ?", Integer.class, id))
+                .isZero();
+        assertThat(jdbc.queryForObject("SELECT payment_id FROM orders WHERE id = ?", Long.class, id)).isNull();
+        assertThat(jdbc.queryForObject("SELECT payment_pending FROM orders WHERE id = ?", Boolean.class, id))
+                .isFalse();
+        assertThatThrownBy(() -> jdbc.update("UPDATE orders SET failed_attempts = -1 WHERE id = ?", id))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("ck_orders_failed_attempts");
+    }
+
+    @Test
+    void aWebhookEventIdCanBeStoredOnlyOnce() {
+        jdbc.update("INSERT INTO payment_events (event_id) VALUES ('pay-1-PAYMENT_SUCCEEDED')");
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO payment_events (event_id) VALUES ('pay-1-PAYMENT_SUCCEEDED')"))
+                .isInstanceOf(DataAccessException.class);
+    }
+
+    /** Runs V1 to V3 on a separate database, adds an old CONFIRMED order, then runs V4 (ADR-0009: CONFIRMED becomes PAID). */
+    @Test
+    void oldConfirmedOrdersBecomePaid() {
+        String url = mysql.getJdbcUrl().replaceFirst("/[^/?]+(\\?|$)", "/legacy$1");
+        DriverManagerDataSource root = new DriverManagerDataSource(mysql.getJdbcUrl(), "root", mysql.getPassword());
+        new JdbcTemplate(root).execute("CREATE DATABASE legacy");
+        DriverManagerDataSource legacy = new DriverManagerDataSource(url, "root", mysql.getPassword());
+        Flyway.configure().dataSource(legacy).target("3").load().migrate();
+        JdbcTemplate old = new JdbcTemplate(legacy);
+        old.update("INSERT INTO orders (customer_id, status, total, shipping_name, shipping_line1, shipping_city, "
+                + "shipping_phone) VALUES (?, 'CONFIRMED', 10.00, 'A', 'B', 'C', '0771234567')", CUSTOMER);
+        old.update("INSERT INTO orders (customer_id, status, total, shipping_name, shipping_line1, shipping_city, "
+                + "shipping_phone) VALUES (?, 'CANCELLED', 0.00, 'A', 'B', 'C', '0771234567')", CUSTOMER);
+
+        Flyway.configure().dataSource(legacy).load().migrate();
+
+        assertThat(old.queryForList("SELECT status FROM orders ORDER BY id", String.class))
+                .containsExactly("PAID", "CANCELLED");
     }
 
     private long insertOrder(String status, String total) {

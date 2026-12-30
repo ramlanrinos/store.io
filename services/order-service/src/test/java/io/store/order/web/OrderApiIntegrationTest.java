@@ -128,12 +128,12 @@ class OrderApiIntegrationTest {
     // ---- checkout: the happy path ----
 
     @Test
-    void checkoutTurnsTheCartIntoAConfirmedOrderWithASnapshot() throws Exception {
+    void checkoutTurnsTheCartIntoAnOrderWaitingForPaymentWithASnapshot() throws Exception {
         CART.put(customer, 1, 2).put(customer, 2, 1);
 
         // 2 x 150.50 = 301.00, plus 1 x 99.99 = 400.99
         checkout(ADDRESS).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.status").value("PENDING_PAYMENT"))
                 .andExpect(jsonPath("$.total").value(400.99))
                 .andExpect(jsonPath("$.items.length()").value(2))
                 .andExpect(jsonPath("$.items[0].productId").value(1))
@@ -315,9 +315,9 @@ class OrderApiIntegrationTest {
         CART.failClearWith(500);
 
         long id = idOf(checkout(ADDRESS).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("CONFIRMED")));
+                .andExpect(jsonPath("$.status").value("PENDING_PAYMENT")));
 
-        assertThat(statuses()).containsExactly("CONFIRMED");
+        assertThat(statuses()).containsExactly("PENDING_PAYMENT");
         assertThat(CATALOG.stockOf(1)).isEqualTo(19);
         show(id).andExpect(status().isOk());
     }
@@ -326,10 +326,10 @@ class OrderApiIntegrationTest {
 
     @Test
     void historyShowsOnlyMyOrdersNewestFirstAndPaged() throws Exception {
-        long first = insertOrder(customer, "CONFIRMED", "10.00");
+        long first = insertOrder(customer, "PENDING_PAYMENT", "10.00");
         long second = insertOrder(customer, "CANCELLED", "0.00");
-        long third = insertOrder(customer, "CONFIRMED", "30.00");
-        insertOrder(UUID.randomUUID(), "CONFIRMED", "99.00"); // someone else's
+        long third = insertOrder(customer, "PENDING_PAYMENT", "30.00");
+        insertOrder(UUID.randomUUID(), "PENDING_PAYMENT", "99.00"); // someone else's
 
         mockMvc.perform(get(ORDERS + "?page=0&size=2").header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk())
@@ -407,7 +407,7 @@ class OrderApiIntegrationTest {
 
         cancel(id, TestTokens.bearer("CUSTOMER", UUID.randomUUID())).andExpect(status().isNotFound());
 
-        assertThat(statuses()).containsExactly("CONFIRMED");
+        assertThat(statuses()).containsExactly("PENDING_PAYMENT");
         assertThat(CATALOG.stockOf(1)).isEqualTo(18);
     }
 
@@ -422,18 +422,19 @@ class OrderApiIntegrationTest {
     }
 
     @Test
-    void ifCatalogFailsTheCancelIs503AndTheOrderStaysConfirmed() throws Exception {
+    void ifCatalogFailsAnUnpaidOrderIsStillCancelledAndTheStockWaitsForCleanUp() throws Exception {
         CART.put(customer, 1, 2);
         long id = idOf(checkout(ADDRESS).andExpect(status().isCreated()));
         CATALOG.failWith(500);
 
-        cancel(id, token).andExpect(status().isServiceUnavailable());
+        // The status changes first (a payment may be succeeding at this very moment); the stock is given back
+        // best effort. A failed release is logged and the stock stays reserved until the clean-up of M7.
+        cancel(id, token).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
         CATALOG.failWith(0);
 
-        assertThat(statuses()).containsExactly("CONFIRMED");
+        assertThat(statuses()).containsExactly("CANCELLED");
         assertThat(CATALOG.stockOf(1)).isEqualTo(18);
-        cancel(id, token).andExpect(status().isOk()); // a retry works
-        assertThat(CATALOG.stockOf(1)).isEqualTo(20);
+        cancel(id, token).andExpect(status().isConflict());
     }
 
     @Test

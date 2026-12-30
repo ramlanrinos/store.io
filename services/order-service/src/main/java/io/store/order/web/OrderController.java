@@ -41,8 +41,9 @@ public class OrderController {
     @Operation(summary = "Check out",
             description = "Turns the customer's cart into an order. The items come from the cart; only the delivery "
                     + "address is sent. Stock is reserved all-or-nothing and the prices are Catalog's prices at "
-                    + "this moment. The order is CONFIRMED and the cart is emptied. No payment yet (M5).")
-    @ApiResponse(responseCode = "201", description = "The confirmed order")
+                    + "this moment. The order is PENDING_PAYMENT (nothing is paid yet) and the cart is emptied. "
+                    + "Pay it with POST /{id}/pay.")
+    @ApiResponse(responseCode = "201", description = "The order, waiting for payment")
     @ApiResponse(responseCode = "400", description = "Invalid address, or the cart is empty", content = @Content(mediaType = "application/problem+json"))
     @ApiResponse(responseCode = "401", description = "No valid token", content = @Content(mediaType = "application/problem+json"))
     @ApiResponse(responseCode = "403", description = "Not a customer", content = @Content(mediaType = "application/problem+json"))
@@ -76,14 +77,34 @@ public class OrderController {
         return OrderResponse.from(orders.get(CurrentCustomer.id(jwt), id));
     }
 
-    @Operation(summary = "Cancel an order",
-            description = "Only the customer's own CONFIRMED order, and only once. The reserved stock goes back to Catalog.")
-    @ApiResponse(responseCode = "200", description = "The order, now CANCELLED")
+    @Operation(summary = "Pay an order",
+            description = "One payment attempt for the customer's own PENDING_PAYMENT order. The body is only the demo "
+                    + "scenario (SUCCESS, DECLINED or DELAYED); there is no card data. The amount is the order's "
+                    + "stored total. SUCCESS makes the order PAID. DECLINED keeps it PENDING_PAYMENT (after the "
+                    + "allowed number of declines it becomes FAILED and the stock goes back). DELAYED leaves the "
+                    + "attempt pending until Payment's webhook arrives.")
+    @ApiResponse(responseCode = "200", description = "The order after this attempt")
+    @ApiResponse(responseCode = "400", description = "Missing or unknown scenario", content = @Content(mediaType = "application/problem+json"))
     @ApiResponse(responseCode = "401", description = "No valid token", content = @Content(mediaType = "application/problem+json"))
     @ApiResponse(responseCode = "403", description = "Not a customer", content = @Content(mediaType = "application/problem+json"))
     @ApiResponse(responseCode = "404", description = "No such order, or it belongs to someone else", content = @Content(mediaType = "application/problem+json"))
-    @ApiResponse(responseCode = "409", description = "The order is not CONFIRMED (for example already cancelled)", content = @Content(mediaType = "application/problem+json"))
-    @ApiResponse(responseCode = "503", description = "Catalog could not be reached; the order stays CONFIRMED", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "409", description = "The order is not waiting for payment, or an attempt is already running", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "503", description = "Payment could not be reached; the order is unchanged", content = @Content(mediaType = "application/problem+json"))
+    @PostMapping("/{id}/pay")
+    public OrderResponse pay(@AuthenticationPrincipal Jwt jwt, @PathVariable @Positive long id,
+            @Valid @RequestBody PayRequest request) {
+        return OrderResponse.from(orders.pay(CurrentCustomer.id(jwt), id, request.scenario()));
+    }
+
+    @Operation(summary = "Cancel an order",
+            description = "The customer's own order, and only once. PENDING_PAYMENT (no attempt running) becomes CANCELLED. "
+                    + "PAID is refunded first and becomes REFUNDED. The reserved stock goes back to Catalog.")
+    @ApiResponse(responseCode = "200", description = "The order, now CANCELLED or REFUNDED")
+    @ApiResponse(responseCode = "401", description = "No valid token", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "403", description = "Not a customer", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "404", description = "No such order, or it belongs to someone else", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "409", description = "The order cannot be cancelled now (for example already cancelled, failed, or an attempt is running)", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "503", description = "Payment or Catalog could not be reached; a PAID order stays PAID", content = @Content(mediaType = "application/problem+json"))
     @PostMapping("/{id}/cancel")
     public OrderResponse cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable @Positive long id) {
         return OrderResponse.from(orders.cancel(CurrentCustomer.id(jwt), id));

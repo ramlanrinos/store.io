@@ -223,7 +223,7 @@ call POST /bff/orders "$CJAR" '{"shipping":{"name":"","line1":"","city":"","phon
 expect_status "checkout with an empty address is refused" 400
 call POST /bff/orders "$CJAR" "$SHIPPING"
 expect_status "customer checks out" 201
-expect_body "the order is CONFIRMED" '"status":"CONFIRMED"'
+expect_body "the order is PENDING_PAYMENT (stock reserved, nothing paid)" '"status":"PENDING_PAYMENT"'
 expect_body "the order total is computed by the backend" '"total":2469'
 ORDER_ID=$(json_number id)
 [ "$(stock_of "${BUY_PRODUCT:-0}")" = "3" ] && pass "stock went from 5 to 3" || fail "stock should be 3 after buying 2"

@@ -39,3 +39,13 @@ catalog:
 
 server:
   port: ${SERVER_PORT:8080}
+
+payment:
+  # Where Payment is (its internal API takes the payment attempts and the refunds). No default on purpose.
+  url: ${PAYMENT_URL}
+  connect-timeout: ${PAYMENT_CONNECT_TIMEOUT:2s}
+  read-timeout: ${PAYMENT_READ_TIMEOUT:5s}
+  # Payment signs its webhooks with this secret (ADR-0009). No default on purpose: the service refuses to start without it.
+  webhook-secret: ${PAYMENT_WEBHOOK_SECRET}
+  # Declined attempts an order gets before it is FAILED.
+  max-attempts: ${PAYMENT_MAX_ATTEMPTS:3}

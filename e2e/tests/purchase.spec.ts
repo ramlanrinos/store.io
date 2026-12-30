@@ -49,16 +49,16 @@ test("a new customer registers, buys a product and sees the order", async ({ pag
   await page.getByLabel("Phone").fill("0771234567");
   await page.getByRole("button", { name: "Place order" }).click();
 
-  // Confirmation: the order is confirmed, the same total, and the cart is empty again
-  await expect(page.getByRole("heading", { name: /Your order is confirmed/ })).toBeVisible();
+  // Confirmation: the order is placed, the same total, and the cart is empty again
+  await expect(page.getByRole("heading", { name: /Your order is placed/ })).toBeVisible();
   await expect(page.getByTestId("order-total")).toHaveText(cartTotal);
   await expect(page.getByRole("link", { name: "Cart (0)" })).toBeVisible();
 
-  // The order shows in the history, and its detail says CONFIRMED
+  // The order shows in the history, and its detail says Awaiting payment
   await page.getByRole("link", { name: "My orders" }).first().click();
   await expect(page.getByRole("heading", { name: "My orders" })).toBeVisible();
   await page.getByRole("link", { name: /^Order #\d+$/ }).first().click();
-  await expect(page.getByText("Confirmed", { exact: true })).toBeVisible();
+  await expect(page.getByText("Awaiting payment", { exact: true })).toBeVisible();
   await expect(page.getByText(product)).toBeVisible();
 
   // Clean finish: cancel the order, so the stock is back for the next run
