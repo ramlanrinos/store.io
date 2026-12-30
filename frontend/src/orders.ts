@@ -29,6 +29,9 @@ export interface Order {
   total: number; // LKR
   shipping: Shipping;
   items: OrderItem[];
+  failedAttempts: number; // declined payment attempts so far
+  paymentPending: boolean; // a (delayed) payment attempt is still running
+  paymentId: number | null; // the live payment (pending, paid or refunded), if there is one
   createdAt: string;
 }
 
@@ -70,7 +73,28 @@ export const fetchOrders = (page: number, signal?: AbortSignal) =>
 export const fetchOrder = (id: string, signal?: AbortSignal) =>
   api<Order>(`/bff/orders/${encodeURIComponent(id)}`, { signal });
 
+// Cancels an unpaid order, or refunds a PAID one (Order does the refund first, then returns the stock).
 export const cancelOrder = (id: number) => api<Order>(`/bff/orders/${id}/cancel`, { method: "POST" });
+
+// The demo outcomes of a payment attempt (ADR-0009). The browser only chooses one; Order uses its own stored total
+// and builds the idempotency key, so a double click is the same attempt and a retry after a decline is a new one.
+export type Scenario = "SUCCESS" | "DECLINED" | "DELAYED";
+export const payOrder = (id: number, scenario: Scenario) =>
+  api<Order>(`/bff/orders/${id}/pay`, { method: "POST", body: { scenario } });
+
+export interface Transaction {
+  id: number;
+  type: string; // CHARGE or REFUND
+  amount: number; // LKR
+  outcome: string;
+  createdAt: string;
+}
+
+export const fetchTransactions = (paymentId: number, signal?: AbortSignal) =>
+  api<Transaction[]>(`/bff/payments/${paymentId}/transactions`, { signal });
+
+// How the pay page watches a payment that is still pending. Tests make these short.
+export const POLL = { intervalMs: 2000, giveUpMs: 120_000 };
 
 // The same rules as the Order service, so an obvious mistake needs no round trip.
 const PHONE = /^\+?[0-9][0-9 -]{6,18}[0-9]$/;
@@ -140,7 +164,7 @@ export function describeOrderError(err: unknown): string {
     if (err.status === 404) return "This order was not found.";
     if (err.status === 400 && err.problem.title === "Cart is empty") return "Your cart is empty.";
     if (err.status === 400) return "Please check the form and try again.";
-    if (err.status === 409) return "This order can no longer be changed (it may already be cancelled).";
+    if (err.status === 409) return "This order can no longer be changed (it may already be paid or cancelled, or a payment is still running).";
     if (err.status === 503) return "The shop is busy right now. Please try again in a moment; nothing was changed.";
     if (err.status >= 500) return "The server is not available. Please try again later.";
     return err.message;
