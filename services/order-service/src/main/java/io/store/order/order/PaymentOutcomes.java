@@ -61,12 +61,17 @@ class PaymentOutcomes {
     void declined(long orderId, int attempt) {
         writer.markDeclined(orderId, attempt);
         if (writer.failWhenOutOfAttempts(orderId, maxAttempts)) {
-            try {
-                stock.release(orderId);
-            } catch (RuntimeException e) {
-                log.warn("Could not release the stock of failed order {}; it stays reserved until clean-up: {}",
-                        orderId, e.getMessage());
-            }
+            releaseQuietly(orderId);
+        }
+    }
+
+    /** Gives the order's stock back, best effort: a failure is logged and the stock waits for the clean-up (M7). */
+    void releaseQuietly(long orderId) {
+        try {
+            stock.release(orderId);
+        } catch (RuntimeException e) {
+            log.warn("Could not release the stock of failed order {}; it stays reserved until clean-up: {}",
+                    orderId, e.getMessage());
         }
     }
 

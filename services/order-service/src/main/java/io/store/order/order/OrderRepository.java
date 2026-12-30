@@ -1,5 +1,7 @@
 package io.store.order.order;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -73,6 +75,18 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("update Order o set o.status = io.store.order.order.OrderStatus.CANCELLED where o.id = :id "
             + "and o.status = io.store.order.order.OrderStatus.PENDING_PAYMENT and o.paymentPending = false")
     int cancelUnpaid(@Param("id") long id);
+
+    /** The oldest unpaid orders created before {@code cutoff}, for the timeout job. */
+    @Query("select o.id from Order o where o.status = io.store.order.order.OrderStatus.PENDING_PAYMENT "
+            + "and o.createdAt < :cutoff order by o.id")
+    List<Long> findTimedOutIds(@Param("cutoff") Instant cutoff, Pageable page);
+
+    /** Not paid in time: PENDING_PAYMENT to FAILED. Any pending attempt is given up too. */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Order o set o.status = io.store.order.order.OrderStatus.FAILED, o.paymentPending = false "
+            + "where o.id = :id and o.status = io.store.order.order.OrderStatus.PENDING_PAYMENT")
+    int failTimedOut(@Param("id") long id);
 
     /** Remembers a webhook event as applied. Returns 0 if it was recorded before. */
     @Transactional
