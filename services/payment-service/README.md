@@ -28,6 +28,15 @@ Rules for the create call:
 - An order that already has a pending or successful payment (under any key) is `409`. A failed payment does not block a new try: the customer retries with a new key.
 - `amount` is LKR with at most 2 decimals and above 0; `scenario` is `SUCCESS`, `DECLINED` or `DELAYED`; a bad value is `400`.
 
+### Delayed payments and the webhook
+A `DELAYED` payment is created `PENDING`. A background job (every second) moves it to `SUCCEEDED` once it is older than `PAYMENT_DELAY_SECONDS`, in one transaction together with its `CHARGE` record. Only one job run can win that update, so a payment completes once.
+
+Then Payment tells Order: `POST {ORDER_SERVICE_URL}/api/v1/internal/payment-events` with `{"eventId": "pay-12-PAYMENT_SUCCEEDED", "paymentId": 12, "orderId": 5, "type": "PAYMENT_SUCCEEDED", "occurredAt": "..."}`.
+- Headers `X-Webhook-Timestamp` (epoch seconds) and `X-Webhook-Signature`: the hex HMAC-SHA256 of `timestamp + "." + body` with `PAYMENT_WEBHOOK_SECRET`.
+- The `eventId` is built from the payment id, so it never changes between retries. Order stores it once and ignores repeats.
+- Any answer other than 2xx, or no answer, is retried after 1, 2 and 4 seconds (4 attempts in total, each with a 2 s connect and 5 s read timeout). Retries are kept in memory: if Payment restarts mid-retry, Order catches up by asking `GET /api/v1/internal/payments/{id}`.
+- `SUCCESS` and `DECLINED` payments finish at once and send no webhook: Order sees the result in the answer to its create call.
+
 ### Customer API (needs the `CUSTOMER` role)
 The customer is the user id in the access token (`sub`). A visitor gets `401`, an admin `403`.
 
@@ -44,6 +53,9 @@ The customer is the user id in the access token (`sub`). A visitor gets `401`, a
 | `JWT_PUBLIC_KEY` | Auth's public key (base64 of the PEM text, one line); Payment only verifies tokens | none (required) |
 | `JWT_ISSUER` | expected token issuer | `store.io-auth` |
 | `INTERNAL_API_KEY` | shared secret for Order's calls (at least 16 characters) | none (required) |
+| `PAYMENT_WEBHOOK_SECRET` | secret that signs the webhooks sent to Order (at least 16 characters; Order must share it) | none (required) |
+| `ORDER_SERVICE_URL` | base URL of the Order service, e.g. `http://order-service:8080` | none (required) |
+| `PAYMENT_DELAY_SECONDS` | seconds before a `DELAYED` payment succeeds | `5` |
 | `SERVER_PORT` | HTTP port | `8080` |
 
 ## Build and test

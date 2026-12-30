@@ -26,5 +26,16 @@ internal:
   # browsers. No default on purpose: the service refuses to start without it.
   api-key: ${INTERNAL_API_KEY}
 
+payment:
+  webhook:
+    # Shared with Order: Payment signs every webhook with it, Order checks the signature (ADR-0009).
+    # No default on purpose: the service refuses to start without it.
+    secret: ${PAYMENT_WEBHOOK_SECRET}
+    # Where Order lives inside the Docker network.
+    order-url: ${ORDER_SERVICE_URL}
+  completion:
+    # A DELAYED payment succeeds this many seconds after it was created.
+    delay-seconds: ${PAYMENT_DELAY_SECONDS:5}
+
 server:
   port: ${SERVER_PORT:8080}
