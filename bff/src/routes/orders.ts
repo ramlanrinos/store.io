@@ -1,13 +1,17 @@
 import { Router, type RequestHandler } from "express";
 import type { OrderClient } from "../catalogClient.js";
 import { requireRole } from "../middleware/session.js";
+import { sendProblem } from "../problem.js";
 import { relay } from "../relay.js";
 import { pickQuery, requireNumericId } from "./catalogShared.js";
 
 // Only these query parameters travel to Order. Order validates the values.
 const ORDER_PARAMS = ["page", "size"] as const;
 
-// Checkout and the signed-in customer's orders (ADR-0008). Same rules as the cart routes: session and CUSTOMER role
+// The demo payment outcomes a customer may ask for (ADR-0009). Order checks them again.
+const SCENARIOS = ["SUCCESS", "DECLINED", "DELAYED"];
+
+// Checkout, paying and the signed-in customer's orders (ADR-0008, ADR-0009). Same rules as the cart routes: session and CUSTOMER role
 // here, the token checked again in Order, no customer id from the browser. The items of an order come from the
 // cart inside the services, so checkout only sends the delivery address. The BFF only forwards.
 export function orderRoutes(orders: OrderClient, requireSession: RequestHandler): Router {
@@ -33,6 +37,20 @@ export function orderRoutes(orders: OrderClient, requireSession: RequestHandler)
 
   router.get("/:id", async (req, res) => {
     const reply = await orders.request("GET", `/api/v1/orders/${req.params.id}`, {
+      accessToken: req.session!.accessToken,
+    });
+    relay(res, reply.status, reply.body);
+  });
+
+  // One payment attempt. Only the scenario travels on: Order builds the idempotency key and takes the amount
+  // from its own stored total, so nothing else from the browser is trusted.
+  router.post("/:id/pay", async (req, res) => {
+    const scenario = (req.body as { scenario?: unknown } | undefined)?.scenario;
+    if (typeof scenario !== "string" || !SCENARIOS.includes(scenario)) {
+      return sendProblem(res, 400, "Bad Request", `scenario must be one of ${SCENARIOS.join(", ")}`);
+    }
+    const reply = await orders.request("POST", `/api/v1/orders/${req.params.id}/pay`, {
+      body: { scenario },
       accessToken: req.session!.accessToken,
     });
     relay(res, reply.status, reply.body);

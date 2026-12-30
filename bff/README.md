@@ -35,7 +35,10 @@ The Node.js backend-for-frontend (see ADR-0002). It is the only backend the brow
 | POST | `/bff/orders` | CUSTOMER. Check out. Body: `{"shipping": {"name","line1","line2","city","phone"}}`. The items come from the cart. `201` with the order. |
 | GET | `/bff/orders` | CUSTOMER. My orders, newest first. Forwards only `page` and `size`. |
 | GET | `/bff/orders/{id}` | CUSTOMER. One of my orders (`404` if it is not mine). |
-| POST | `/bff/orders/{id}/cancel` | CUSTOMER. Cancel my `CONFIRMED` order. Send `{}` as the body. |
+| POST | `/bff/orders/{id}/pay` | CUSTOMER. One payment attempt. Body: `{"scenario": "SUCCESS" \| "DECLINED" \| "DELAYED"}`. Any other value is `400` and Order is not called; only `scenario` is forwarded. Order's answer (`200`, `404`, `409`, `503`) passes through. |
+| POST | `/bff/orders/{id}/cancel` | CUSTOMER. Cancel my order. An unpaid order is cancelled; a `PAID` order is refunded first (Order does this). Send `{}` as the body. |
+| GET | `/bff/payments/{id}` | CUSTOMER. One of my payments (`404` if it is not mine). |
+| GET | `/bff/payments/{id}/transactions` | CUSTOMER. The transaction history of one of my payments. |
 
 The catalog routes only forward. Catalog does the validation, searching and money handling, and its answers (including
 its `400` and `404` problem details) come back unchanged. Public reads send no token. Admin routes need an ADMIN
