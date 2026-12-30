@@ -1,16 +1,39 @@
 # payment-service
 
-The simulated payment gateway: payments, refunds and transaction records (real features arrive in M5).
-No real card data is ever collected.
+The simulated payment gateway (M5). **No real card data is ever collected, sent or stored.**
 
 - **Stack:** Java 25 (JDK), Spring Boot 4.2, Maven Wrapper (see ADR-0004)
 - **Owns:** `payment_db`
-- **Status:** skeleton (issue #7). It starts, serves `GET /health`, and applies a baseline Flyway migration. It was copied from the auth-service skeleton.
+- **Status:** M5 in progress. The payment API with demo scenarios and idempotency (issue #103) is done. Delayed outcomes and the webhook (#104), refunds and the history API (#105) come next.
 
-## Endpoint
+Design: [ADR-0009](../../docs/decisions/ADR-0009-payments-idempotency-and-webhooks.md). The outcome of a payment depends on a **demo scenario**, not on a card: `SUCCESS` succeeds at once, `DECLINED` fails at once, `DELAYED` stays `PENDING` (it finishes later, in #104). Order calls Payment with the amount from its own stored total, so a browser can never choose what to pay.
+
+## Endpoints
 | Method | Path | Response |
 |---|---|---|
 | GET | `/health` | `{"service":"payment-service","status":"UP"}` |
+| GET | `/v3/api-docs`, `/swagger-ui.html` | the API description (public, read-only) |
+
+### Internal API (for the Order service; needs the `X-Internal-Key` header)
+Nginx and the BFF never forward these paths. A missing or wrong key is `401`, and a bearer token is not looked at here.
+
+| Method | Path | Does | Success |
+|---|---|---|---|
+| POST | `/api/v1/internal/payments` | create a payment: header `Idempotency-Key` (1 to 64 characters: letters, digits, `. _ : -`) and body `{"orderId": 5, "customerId": "<uuid>", "amount": "250.00", "scenario": "SUCCESS"}` | `201` new payment, `200` the same request again (the first payment is returned) |
+| GET | `/api/v1/internal/payments/{id}` | read a payment (Order uses it to check a status) | 200, or 404 |
+
+Rules for the create call:
+- The same key with the same request returns the first payment and charges once, also when requests arrive at the same moment.
+- The same key with a different request is `422`.
+- An order that already has a pending or successful payment (under any key) is `409`. A failed payment does not block a new try: the customer retries with a new key.
+- `amount` is LKR with at most 2 decimals and above 0; `scenario` is `SUCCESS`, `DECLINED` or `DELAYED`; a bad value is `400`.
+
+### Customer API (needs the `CUSTOMER` role)
+The customer is the user id in the access token (`sub`). A visitor gets `401`, an admin `403`.
+
+| Method | Path | Does | Success |
+|---|---|---|---|
+| GET | `/api/v1/payments/{id}` | read one of my payments | 200, or 404 (also for someone else's payment) |
 
 ## Configuration (environment variables)
 | Variable | Meaning | Default |
@@ -18,10 +41,13 @@ No real card data is ever collected.
 | `DB_URL` | JDBC URL, e.g. `jdbc:mysql://localhost:3306/payment_db` | none (required) |
 | `DB_USER` | database user | none (required) |
 | `DB_PASSWORD` | database password | none (required) |
+| `JWT_PUBLIC_KEY` | Auth's public key (base64 of the PEM text, one line); Payment only verifies tokens | none (required) |
+| `JWT_ISSUER` | expected token issuer | `store.io-auth` |
+| `INTERNAL_API_KEY` | shared secret for Order's calls (at least 16 characters) | none (required) |
 | `SERVER_PORT` | HTTP port | `8080` |
 
 ## Build and test
-Needs a JDK 25 (not only a JRE) and a running Docker daemon (the Flyway test starts MySQL 8.4 with Testcontainers).
+Needs a JDK 25 (not only a JRE) and a running Docker daemon (the tests start MySQL 8.4 with Testcontainers).
 ```bash
 ./mvnw verify
 ```
@@ -32,4 +58,4 @@ If Testcontainers cannot find Docker Desktop, set `DOCKER_HOST=unix:///home/<you
 ```bash
 docker build -t store-io/payment-service:dev .
 ```
-The image runs as a non-root user. It needs the `DB_*` variables at start-up; docker-compose (issue #11) will provide them.
+The image runs as a non-root user. It needs the `DB_*`, `JWT_PUBLIC_KEY` and `INTERNAL_API_KEY` variables at start-up; docker-compose provides them.
