@@ -1,12 +1,12 @@
 # order-service
 
-Checkout, orders and their price snapshot (M4). Payment arrives in M5.
+Checkout, orders, their price snapshot (M4) and the payment states, pay flow and refunds (M5).
 
 - **Stack:** Java 25 (JDK), Spring Boot 4.2, Maven Wrapper (see ADR-0004)
 - **Owns:** `order_db`
-- **Status:** M4 in progress. Checkout, order history, order detail and cancel work. The BFF routes and the pages come with the next M4 issues.
+- **Status:** M5 in progress. Checkout, history, detail, pay, the payment webhook and cancel with refund work. The payment timeout job (#107), the BFF routes (#108) and the payment page (#109) come next.
 
-Order is in charge of checkout ([ADR-0008](../../docs/decisions/ADR-0008-checkout-and-stock-reservation.md)). It reads the customer's items from Cart, asks Catalog to reserve the stock, and keeps its own record with the name and price of every product at that moment, so a later price change never alters an old order. Totals are computed here with `BigDecimal` (LKR).
+Order is in charge of checkout ([ADR-0008](../../docs/decisions/ADR-0008-checkout-and-stock-reservation.md)). It reads the customer's items from Cart, asks Catalog to reserve the stock, and keeps its own record with the name and price of every product at that moment, so a later price change never alters an old order. Totals are computed here with `BigDecimal` (LKR). Payment is a simulation: the customer picks a demo scenario, never card data ([ADR-0009](../../docs/decisions/ADR-0009-payments-idempotency-and-webhooks.md)).
 
 ## Endpoints
 | Method | Path | Response |
@@ -18,20 +18,38 @@ The customer is the user id in the access token (`sub`), never an id from the re
 
 | Method | Path | Does | Success |
 |---|---|---|---|
-| POST | `/api/v1/orders` | check out: body `{"shipping": {"name", "line1", "line2" (optional), "city", "phone"}}`. The items come from the cart | 201 with the confirmed order |
+| POST | `/api/v1/orders` | check out: body `{"shipping": {"name", "line1", "line2" (optional), "city", "phone"}}`. The items come from the cart | 201 with the order, `PENDING_PAYMENT` (stock reserved, nothing paid) |
 | GET | `/api/v1/orders?page=0&size=20` | my orders, newest first (`size` 1 to 50) | 200 page: `content` (`id`, `status`, `total`, `createdAt`), `page`, `size`, `totalElements`, `totalPages` |
 | GET | `/api/v1/orders/{id}` | one order: `status`, `total`, `shipping`, `items` (`productId`, `name`, `unitPrice`, `quantity`, `lineTotal`) | 200, or 404 |
-| POST | `/api/v1/orders/{id}/cancel` | cancel my own `CONFIRMED` order and give the stock back | 200 with the order, 404, or 409 |
+| POST | `/api/v1/orders/{id}/pay` | one payment attempt: body `{"scenario": "SUCCESS" \| "DECLINED" \| "DELAYED"}`. The amount is the order's own total | 200 with the order, 404, 409, or 503 |
+| POST | `/api/v1/orders/{id}/cancel` | cancel my own order. Unpaid: stock goes back. `PAID`: refunded first, then stock goes back | 200 with the order, 404, 409, or 503 |
 
-Statuses: `PENDING` (checkout is running), `CONFIRMED`, `CANCELLED`.
+The order also shows `failedAttempts` (declined attempts so far) and `paymentPending` (an attempt is still running).
+
+Statuses: `PENDING` (checkout is running, internal), `PENDING_PAYMENT`, `PAID`, `FAILED`, `CANCELLED`, `REFUNDED`. Only these moves exist (one table in `OrderStatus`): `PENDING` to `PENDING_PAYMENT` or `CANCELLED`; `PENDING_PAYMENT` to `PAID`, `FAILED` or `CANCELLED`; `PAID` to `REFUNDED`.
+
+### Paying (ADR-0009)
+- Order calls Payment with `X-Internal-Key`, the order's stored total and the idempotency key `order-<id>-attempt-<n>` (`n` = declined attempts + 1). A double click is a replay of the same attempt in Payment, never a second charge.
+- `SUCCESS`: the order becomes `PAID`. `DECLINED`: it stays `PENDING_PAYMENT` and the attempt is counted once; after `PAYMENT_MAX_ATTEMPTS` declines it becomes `FAILED` and the stock goes back to Catalog. `DELAYED`: the attempt stays pending (no second pay, no cancel) until Payment's webhook says it succeeded.
+- If Payment is slow or down the answer is `503` and the order is unchanged; trying again is safe.
+- The answer to the pay call and the webhook go through the same idempotent method. If a payment succeeds after its order was cancelled or failed, Order asks Payment for a refund at once.
+- Cancelling a `PAID` order: the refund call comes first, then the stock is released and the order becomes `REFUNDED`. If either call fails the answer is `503`, the order stays `PAID`, and a retry is safe (the refund and the release are idempotent). Orders that were `CONFIRMED` before M5 became `PAID` without a payment id; cancelling one asks for no refund because nothing was charged.
+
+### Payment webhook (called by Payment only)
+| Method | Path | Does |
+|---|---|---|
+| POST | `/api/v1/internal/payment-events` | no token. Headers `X-Webhook-Timestamp` (seconds) and `X-Webhook-Signature` (hex HMAC-SHA256 of `timestamp + "." + body` with `PAYMENT_WEBHOOK_SECRET`). Body `{eventId, paymentId, orderId, type, occurredAt}` |
+
+A wrong signature, a missing header or a timestamp more than 5 minutes away (older or in the future) gets `401` and changes nothing. The signature is checked on the raw body before it is parsed and compared in constant time. The same `eventId` twice changes the order once and both calls get `200`. An event is stored only after it was applied, so if applying fails (for example Payment is down during a late refund) the answer is `503`, Payment retries, and nothing is lost.
 
 What the answers mean:
 - `400`: the address is invalid, or the cart is empty (no order is stored).
 - `409` on checkout: not enough stock. The problem has an `errors` list with one entry per short product (`productId`, `requested`, `available`, `reason`). Nothing is reserved, and the attempt is stored as a `CANCELLED` order with no lines.
-- `409` on cancel: the order is not `CONFIRMED` (for example it was already cancelled).
+- `409` on pay: the order is not `PENDING_PAYMENT`, an attempt is already running, or Payment refused the attempt.
+- `409` on cancel: the order cannot be cancelled now (already cancelled, failed or refunded, or an attempt is still running).
 - `404`: no such order, or it is someone else's (the two look the same).
-- `503`: Cart or Catalog was too slow or down. Every call between services has a timeout, so this comes quickly, never as a hanging request. A failed cancel leaves the order `CONFIRMED`; the customer can retry.
-- If Cart cannot be emptied after the order is confirmed, the order still stands and the failure is only logged.
+- `503`: Cart, Catalog or Payment was too slow or down. Every call between services has a timeout, so this comes quickly, never as a hanging request. A failed pay or a failed refund leaves the order as it was; the customer can retry. Cancelling an unpaid order changes the status first (a payment may be succeeding at that moment) and gives the stock back best effort: if Catalog fails then, the order is still `CANCELLED` and the stock stays reserved until the clean-up planned for M7.
+- If Cart cannot be emptied after the stock is reserved, the order still stands and the failure is only logged.
 - Known limitation (ADR-0008): if Order crashes between the stock reservation and saving the result, the stock stays reserved. Automatic clean-up of such orders is planned for M7.
 
 ## API documentation
@@ -45,6 +63,7 @@ Flyway migrations:
 | `V1__baseline.sql` | baseline |
 | `V2__orders.sql` | `orders` (numeric id, customer id as a UUID, status with a `CHECK`, total, delivery address, timestamps). The id is a number because Catalog's reservation is keyed by it |
 | `V3__order_items.sql` | `order_items` (product id, name and unit price snapshot, quantity), a foreign key to `orders`, one line per product, and `CHECK`s for price and quantity |
+| `V4__order_payment.sql` | the payment states (the `CHECK` is replaced; old `CONFIRMED` rows become `PAID`), `failed_attempts`, `payment_id`, `payment_pending`, and `payment_events` (applied webhook event ids, one row each) |
 
 ## Configuration (environment variables)
 | Variable | Meaning | Default |
@@ -59,10 +78,14 @@ Flyway migrations:
 | `CART_CONNECT_TIMEOUT` / `CART_READ_TIMEOUT` | how long to wait to connect to Cart / for its answer | `2s` / `3s` |
 | `CATALOG_URL` | where Catalog is, e.g. `http://catalog-service:8080` | none (required) |
 | `CATALOG_CONNECT_TIMEOUT` / `CATALOG_READ_TIMEOUT` | how long to wait to connect to Catalog / for its answer | `2s` / `3s` |
+| `PAYMENT_URL` | where Payment is, e.g. `http://payment-service:8080` | none (required) |
+| `PAYMENT_CONNECT_TIMEOUT` / `PAYMENT_READ_TIMEOUT` | how long to wait to connect to Payment / for its answer | `2s` / `5s` |
+| `PAYMENT_WEBHOOK_SECRET` | the secret Payment signs its webhooks with, at least 16 characters. The same value goes to Payment. Never commit it. | none (required) |
+| `PAYMENT_MAX_ATTEMPTS` | declined attempts before an order is `FAILED` | `3` |
 | `SERVER_PORT` | HTTP port | `8080` |
 
 ## Build and test
-Needs a JDK 25 (not only a JRE) and a running Docker daemon (the integration tests start MySQL 8.4 with Testcontainers). The tests use small fake Cart and Catalog servers, so no other service has to run.
+Needs a JDK 25 (not only a JRE) and a running Docker daemon (the integration tests start MySQL 8.4 with Testcontainers). The tests use small fake Cart, Catalog and Payment servers, so no other service has to run.
 ```bash
 ./mvnw verify
 ```

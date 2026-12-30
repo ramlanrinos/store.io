@@ -3,10 +3,20 @@ import type { Order, OrderStatus } from "../orders";
 
 const STATUS_STYLE: Record<OrderStatus, string> = {
   PENDING: "bg-amber-100 text-amber-800",
-  CONFIRMED: "bg-green-100 text-green-800",
+  PENDING_PAYMENT: "bg-amber-100 text-amber-800",
+  PAID: "bg-green-100 text-green-800",
+  FAILED: "bg-red-100 text-red-800",
   CANCELLED: "bg-slate-200 text-slate-700",
+  REFUNDED: "bg-slate-200 text-slate-700",
 };
-const STATUS_LABEL: Record<OrderStatus, string> = { PENDING: "Pending", CONFIRMED: "Confirmed", CANCELLED: "Cancelled" };
+const STATUS_LABEL: Record<OrderStatus, string> = {
+  PENDING: "Pending",
+  PENDING_PAYMENT: "Awaiting payment",
+  PAID: "Paid",
+  FAILED: "Failed",
+  CANCELLED: "Cancelled",
+  REFUNDED: "Refunded",
+};
 
 export function StatusBadge({ status }: { status: OrderStatus }) {
   return <span className={`rounded px-2 py-0.5 text-xs ${STATUS_STYLE[status]}`}>{STATUS_LABEL[status]}</span>;

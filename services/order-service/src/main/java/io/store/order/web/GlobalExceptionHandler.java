@@ -13,9 +13,11 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import io.store.order.client.DependencyUnavailableException;
 import io.store.order.client.InsufficientStockException;
+import io.store.order.client.PaymentRejectedException;
 import io.store.order.order.EmptyCartException;
 import io.store.order.order.OrderNotCancellableException;
 import io.store.order.order.OrderNotFoundException;
+import io.store.order.order.OrderNotPayableException;
 
 /** Turns exceptions into RFC 7807 problem details (application/problem+json). */
 @RestControllerAdvice
@@ -82,6 +84,29 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleNotCancellable(OrderNotCancellableException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         problem.setTitle("Order cannot be cancelled");
+        return problem;
+    }
+
+    @ExceptionHandler(OrderNotPayableException.class)
+    public ProblemDetail handleNotPayable(OrderNotPayableException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Order cannot be paid");
+        return problem;
+    }
+
+    /** Payment refused the attempt (for example a live payment already exists). */
+    @ExceptionHandler(PaymentRejectedException.class)
+    public ProblemDetail handlePaymentRejected(PaymentRejectedException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Payment refused");
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidWebhookException.class)
+    public ProblemDetail handleInvalidWebhook(InvalidWebhookException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED,
+                "The webhook signature or timestamp is not valid.");
+        problem.setTitle("Unauthorized");
         return problem;
     }
 

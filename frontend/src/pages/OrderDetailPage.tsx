@@ -51,7 +51,7 @@ export default function OrderDetailPage() {
       <p className="mb-4 flex items-center gap-2 text-slate-600">{formatDate(o.createdAt)} <StatusBadge status={o.status} /></p>
       <OrderBody order={o} />
       {error && <p role="alert" className="mt-4 text-red-700">{error}</p>}
-      {o.status === "CONFIRMED" && (
+      {(o.status === "PENDING_PAYMENT" || o.status === "PAID") && (
         <div className="mt-4">
           {confirming ? (
             <span role="group" aria-label="Confirm cancelling this order">

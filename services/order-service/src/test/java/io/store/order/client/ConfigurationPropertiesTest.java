@@ -42,4 +42,26 @@ class ConfigurationPropertiesTest {
                 .hasMessageContaining("at least 16");
         assertThat(new InternalProperties("0123456789abcdef").apiKey()).hasSize(16);
     }
+
+    @Test
+    void paymentNeedsAnUrlAndAStrongWebhookSecret() {
+        String secret = "0123456789abcdef";
+        assertThatThrownBy(() -> new PaymentProperties(null, null, null, secret, null))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("PAYMENT_URL");
+        assertThatThrownBy(() -> new PaymentProperties("http://payment:8080", null, null, null, null))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("PAYMENT_WEBHOOK_SECRET");
+        assertThatThrownBy(() -> new PaymentProperties("http://payment:8080", null, null, "change-me", null))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("at least 16");
+    }
+
+    @Test
+    void paymentDefaultsAreShortTimeoutsAndThreeAttempts() {
+        PaymentProperties payment = new PaymentProperties("http://payment:8080", null, null, "0123456789abcdef", null);
+
+        assertThat(payment.connectTimeout()).isEqualTo(Duration.ofSeconds(2));
+        assertThat(payment.readTimeout()).isEqualTo(Duration.ofSeconds(5));
+        assertThat(payment.maxAttempts()).isEqualTo(3);
+        assertThatThrownBy(() -> new PaymentProperties("http://payment:8080", null, null, "0123456789abcdef", 0))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("at least 1");
+    }
 }

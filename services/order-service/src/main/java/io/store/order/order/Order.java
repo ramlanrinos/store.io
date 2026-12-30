@@ -46,6 +46,18 @@ public class Order {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal total = BigDecimal.ZERO.setScale(2);
 
+    /** Declined attempts so far; the next attempt is this plus 1. */
+    @Column(name = "failed_attempts", nullable = false)
+    private int failedAttempts;
+
+    /** The latest payment in Payment (null until an attempt is accepted). */
+    @Column(name = "payment_id")
+    private Long paymentId;
+
+    /** True while an attempt is PENDING (a DELAYED payment that has not finished). */
+    @Column(name = "payment_pending", nullable = false)
+    private boolean paymentPending;
+
     @Column(name = "shipping_name", nullable = false, length = 100)
     private String shippingName;
 
@@ -90,8 +102,8 @@ public class Order {
         return order;
     }
 
-    /** Takes the reserved lines (with Catalog's name and price) as the snapshot, computes the total, confirms. */
-    void confirm(List<ReservedLine> lines) {
+    /** Takes the reserved lines (with Catalog's name and price) as the snapshot, computes the total, waits for payment. */
+    void reserve(List<ReservedLine> lines) {
         BigDecimal sum = BigDecimal.ZERO;
         for (ReservedLine line : lines) {
             OrderItem item = new OrderItem(this, line.productId(), line.name(), line.unitPrice(), line.quantity());
@@ -99,7 +111,8 @@ public class Order {
             sum = sum.add(item.lineTotal());
         }
         this.total = sum.setScale(2, RoundingMode.HALF_UP);
-        this.status = OrderStatus.CONFIRMED;
+        OrderStatus.PENDING.requireMoveTo(OrderStatus.PENDING_PAYMENT);
+        this.status = OrderStatus.PENDING_PAYMENT;
     }
 
     public Long getId() {
@@ -116,6 +129,18 @@ public class Order {
 
     public BigDecimal getTotal() {
         return total;
+    }
+
+    public int getFailedAttempts() {
+        return failedAttempts;
+    }
+
+    public Long getPaymentId() {
+        return paymentId;
+    }
+
+    public boolean isPaymentPending() {
+        return paymentPending;
     }
 
     public ShippingAddress shippingAddress() {

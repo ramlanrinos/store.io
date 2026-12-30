@@ -8,9 +8,12 @@ import io.store.order.order.OrderStatus;
 import io.store.order.order.OrderView;
 import io.store.order.order.ShippingAddress;
 
-/** A whole order: status, total (LKR), delivery address and the lines with their price snapshot. */
+/**
+ * A whole order: status, total (LKR), delivery address and the lines with their price snapshot. While it waits for
+ * payment, failedAttempts and paymentPending tell the page how many tries are used and whether one is still running.
+ */
 public record OrderResponse(long id, OrderStatus status, BigDecimal total, Shipping shipping, List<Item> items,
-        Instant createdAt) {
+        int failedAttempts, boolean paymentPending, Instant createdAt) {
 
     public record Shipping(String name, String line1, String line2, String city, String phone) {
 
@@ -27,6 +30,6 @@ public record OrderResponse(long id, OrderStatus status, BigDecimal total, Shipp
                 view.items().stream()
                         .map(i -> new Item(i.productId(), i.productName(), i.unitPrice(), i.quantity(), i.lineTotal()))
                         .toList(),
-                view.createdAt());
+                view.failedAttempts(), view.paymentPending(), view.createdAt());
     }
 }

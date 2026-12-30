@@ -1,6 +1,50 @@
 package io.store.order.order;
 
-/** PENDING while checkout runs, then CONFIRMED or CANCELLED. Payment states arrive in M5. */
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The order states and the only moves between them (ADR-0009). This table is the one place that says what is
+ * allowed; the code that changes a status asks it first.
+ *
+ * <pre>
+ * PENDING -> PENDING_PAYMENT | CANCELLED           (checkout: stock reserved, or checkout failed)
+ * PENDING_PAYMENT -> PAID | FAILED | CANCELLED     (paid, out of attempts, customer cancelled)
+ * PAID -> REFUNDED                                 (customer cancelled a paid order)
+ * FAILED, CANCELLED, REFUNDED: final
+ * </pre>
+ */
 public enum OrderStatus {
-    PENDING, CONFIRMED, CANCELLED
+    /** Internal: checkout is running, stock is not reserved yet. */
+    PENDING,
+    /** Stock is reserved, nothing is paid. The customer can pay. */
+    PENDING_PAYMENT,
+    PAID,
+    FAILED,
+    CANCELLED,
+    REFUNDED;
+
+    private static final Map<OrderStatus, Set<OrderStatus>> ALLOWED = new EnumMap<>(OrderStatus.class);
+
+    static {
+        ALLOWED.put(PENDING, EnumSet.of(PENDING_PAYMENT, CANCELLED));
+        ALLOWED.put(PENDING_PAYMENT, EnumSet.of(PAID, FAILED, CANCELLED));
+        ALLOWED.put(PAID, EnumSet.of(REFUNDED));
+        ALLOWED.put(FAILED, EnumSet.noneOf(OrderStatus.class));
+        ALLOWED.put(CANCELLED, EnumSet.noneOf(OrderStatus.class));
+        ALLOWED.put(REFUNDED, EnumSet.noneOf(OrderStatus.class));
+    }
+
+    public boolean canMoveTo(OrderStatus next) {
+        return ALLOWED.get(this).contains(next);
+    }
+
+    /** A programming error if code tries a move that is not in the table (the checks above it give the 409). */
+    void requireMoveTo(OrderStatus next) {
+        if (!canMoveTo(next)) {
+            throw new IllegalStateException("An order cannot move from " + this + " to " + next + ".");
+        }
+    }
 }

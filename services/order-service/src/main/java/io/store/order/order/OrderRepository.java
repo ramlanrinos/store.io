@@ -30,4 +30,56 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update Order o set o.status = :to where o.id = :id and o.status = :from")
     int transition(@Param("id") long id, @Param("from") OrderStatus from, @Param("to") OrderStatus to);
+
+    // The payment updates below are single conditional statements, like transition(): the check and the change
+    // happen together, so a double click or a repeated webhook changes the order once. Each returns 1 if this call
+    // changed the order, 0 if not.
+
+    /** An attempt succeeded: PENDING_PAYMENT to PAID. */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Order o set o.status = io.store.order.order.OrderStatus.PAID, o.paymentId = :paymentId, "
+            + "o.paymentPending = false where o.id = :id and o.status = io.store.order.order.OrderStatus.PENDING_PAYMENT")
+    int markPaid(@Param("id") long id, @Param("paymentId") long paymentId);
+
+    /**
+     * Attempt number {@code attempt} was declined. It only counts if it is the next one in line, so a repeat of the
+     * same answer is counted once.
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Order o set o.failedAttempts = :attempt, o.paymentPending = false where o.id = :id "
+            + "and o.status = io.store.order.order.OrderStatus.PENDING_PAYMENT and o.failedAttempts = :attempt - 1")
+    int markDeclined(@Param("id") long id, @Param("attempt") int attempt);
+
+    /** An attempt was accepted but has not finished (DELAYED). Only if no attempt is pending already. */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Order o set o.paymentId = :paymentId, o.paymentPending = true where o.id = :id "
+            + "and o.status = io.store.order.order.OrderStatus.PENDING_PAYMENT and o.paymentPending = false")
+    int markPaymentPending(@Param("id") long id, @Param("paymentId") long paymentId);
+
+    /** Too many declined attempts: PENDING_PAYMENT to FAILED. */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Order o set o.status = io.store.order.order.OrderStatus.FAILED where o.id = :id "
+            + "and o.status = io.store.order.order.OrderStatus.PENDING_PAYMENT and o.paymentPending = false "
+            + "and o.failedAttempts >= :maxAttempts")
+    int failWhenOutOfAttempts(@Param("id") long id, @Param("maxAttempts") int maxAttempts);
+
+    /** The customer cancels an unpaid order: only if no attempt is still pending. */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Order o set o.status = io.store.order.order.OrderStatus.CANCELLED where o.id = :id "
+            + "and o.status = io.store.order.order.OrderStatus.PENDING_PAYMENT and o.paymentPending = false")
+    int cancelUnpaid(@Param("id") long id);
+
+    /** Remembers a webhook event as applied. Returns 0 if it was recorded before. */
+    @Transactional
+    @Modifying
+    @Query(value = "insert ignore into payment_events (event_id) values (:eventId)", nativeQuery = true)
+    int recordEvent(@Param("eventId") String eventId);
+
+    @Query(value = "select count(*) from payment_events where event_id = :eventId", nativeQuery = true)
+    long eventCount(@Param("eventId") String eventId);
 }

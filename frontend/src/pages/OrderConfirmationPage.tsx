@@ -22,9 +22,9 @@ export default function OrderConfirmationPage() {
   const o = order.data;
   return (
     <section>
-      {o.status === "CONFIRMED" ? (
+      {o.status === "PENDING_PAYMENT" ? (
         <>
-          <h2 className="mb-1 text-xl font-semibold">Thank you! Your order is confirmed.</h2>
+          <h2 className="mb-1 text-xl font-semibold">Thank you! Your order is placed.</h2>
           <p className="mb-4 text-slate-600">Order #{o.id} · {formatDate(o.createdAt)}</p>
         </>
       ) : (

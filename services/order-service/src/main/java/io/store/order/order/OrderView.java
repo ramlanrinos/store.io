@@ -6,7 +6,7 @@ import java.util.List;
 
 /** A whole order with its snapshot lines, copied out of the entity inside the transaction. */
 public record OrderView(long id, OrderStatus status, BigDecimal total, ShippingAddress shipping,
-        List<Line> items, Instant createdAt) {
+        List<Line> items, int failedAttempts, boolean paymentPending, Instant createdAt) {
 
     public record Line(long productId, String productName, BigDecimal unitPrice, int quantity, BigDecimal lineTotal) {
     }
@@ -17,6 +17,6 @@ public record OrderView(long id, OrderStatus status, BigDecimal total, ShippingA
                         i.lineTotal()))
                 .toList();
         return new OrderView(order.getId(), order.getStatus(), order.getTotal(), order.shippingAddress(), lines,
-                order.getCreatedAt());
+                order.getFailedAttempts(), order.isPaymentPending(), order.getCreatedAt());
     }
 }
