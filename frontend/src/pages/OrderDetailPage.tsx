@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError } from "../api";
-import { cancelOrder, describeOrderError, fetchOrder, formatDate, type Order } from "../orders";
+import { formatPrice } from "../catalog";
+import { cancelOrder, describeOrderError, fetchOrder, fetchTransactions, formatDate, type Order } from "../orders";
 import { useRemote } from "../useRemote";
 import { OrderBody, StatusBadge } from "./OrderParts";
 
@@ -12,6 +13,27 @@ function NotFound() {
       <p className="mb-4">This order does not exist, or it is not yours.</p>
       <Link to="/orders" className="underline">My orders</Link>
     </section>
+  );
+}
+
+// The history of the order's live payment (a charge, and a refund after a cancel). Declined attempts are not stored
+// on the order, so they do not appear here.
+function Transactions({ paymentId, status }: { paymentId: number; status: string }) {
+  const list = useRemote((signal) => fetchTransactions(paymentId, signal), `${paymentId}-${status}`);
+  if (list.error !== undefined) return <p className="mt-4 text-sm text-slate-600">The payment history is not available right now.</p>;
+  if (!list.data) return <p className="mt-4 text-sm text-slate-600">Loading the payment history…</p>;
+  return (
+    <div className="mt-4 rounded border border-slate-200 bg-white p-3 text-sm">
+      <h3 className="mb-1 font-medium">Payment history</h3>
+      <ul className="divide-y divide-slate-100">
+        {list.data.map((t) => (
+          <li key={t.id} className="flex flex-wrap justify-between gap-2 py-1">
+            <span>{t.type === "REFUND" ? "Refund" : "Payment"} · {t.outcome.toLowerCase()}</span>
+            <span>{formatPrice(t.amount)} · {formatDate(t.createdAt)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -29,6 +51,7 @@ export default function OrderDetailPage() {
   if (!order.data) return <p>Loading…</p>;
 
   const o = updated && updated.id === order.data.id ? updated : order.data;
+  const refund = o.status === "PAID"; // cancelling a paid order refunds it (Order does the refund first)
 
   async function onCancel() {
     setBusy(true);
@@ -50,17 +73,33 @@ export default function OrderDetailPage() {
       <h2 className="mb-1 text-xl font-semibold">Order #{o.id}</h2>
       <p className="mb-4 flex items-center gap-2 text-slate-600">{formatDate(o.createdAt)} <StatusBadge status={o.status} /></p>
       <OrderBody order={o} />
+      {o.status === "PENDING_PAYMENT" && o.paymentPending && (
+        <p className="mt-4 text-slate-700">A payment is in progress. It will be updated here when the result arrives.</p>
+      )}
+      {o.status === "PENDING_PAYMENT" && !o.paymentPending && (
+        <p className="mt-4">
+          {o.failedAttempts > 0 && <span className="mr-2 text-red-700">{o.failedAttempts} payment attempt(s) declined.</span>}
+          <Link to={`/orders/${o.id}/pay`} className="underline">Pay now</Link>
+        </p>
+      )}
+      {o.paymentId !== null && <Transactions paymentId={o.paymentId} status={o.status} />}
       {error && <p role="alert" className="mt-4 text-red-700">{error}</p>}
-      {(o.status === "PENDING_PAYMENT" || o.status === "PAID") && (
+      {((o.status === "PENDING_PAYMENT" && !o.paymentPending) || o.status === "PAID") && (
         <div className="mt-4">
           {confirming ? (
-            <span role="group" aria-label="Confirm cancelling this order">
-              <span className="mr-2">Cancel this order? The items go back into stock.</span>
-              <button onClick={() => void onCancel()} disabled={busy} className="mr-2 rounded bg-red-700 px-3 py-1 text-white disabled:opacity-50">Yes, cancel order</button>
+            <span role="group" aria-label={refund ? "Confirm refunding this order" : "Confirm cancelling this order"}>
+              <span className="mr-2">
+                {refund ? "Refund this order? You get your money back and the items go back into stock." : "Cancel this order? The items go back into stock."}
+              </span>
+              <button onClick={() => void onCancel()} disabled={busy} className="mr-2 rounded bg-red-700 px-3 py-1 text-white disabled:opacity-50">
+                {refund ? "Yes, refund order" : "Yes, cancel order"}
+              </button>
               <button onClick={() => setConfirming(false)} disabled={busy} className="rounded border border-slate-300 px-3 py-1">Keep order</button>
             </span>
           ) : (
-            <button onClick={() => { setError(null); setConfirming(true); }} className="rounded border border-slate-300 px-3 py-1">Cancel order</button>
+            <button onClick={() => { setError(null); setConfirming(true); }} className="rounded border border-slate-300 px-3 py-1">
+              {refund ? "Refund order" : "Cancel order"}
+            </button>
           )}
         </div>
       )}

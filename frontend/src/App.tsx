@@ -8,6 +8,7 @@ import StatusPage from "./StatusPage";
 import AdminHome from "./pages/AdminHome";
 import CheckoutPage from "./pages/CheckoutPage";
 import OrderConfirmationPage from "./pages/OrderConfirmationPage";
+import PaymentPage from "./pages/PaymentPage";
 import OrderDetailPage from "./pages/OrderDetailPage";
 import OrdersPage from "./pages/OrdersPage";
 import CartPage from "./pages/CartPage";
@@ -74,6 +75,7 @@ export default function App() {
               <Route path="/checkout" element={<CheckoutPage />} />
               <Route path="/orders" element={<OrdersPage />} />
               <Route path="/orders/:id" element={<OrderDetailPage />} />
+              <Route path="/orders/:id/pay" element={<PaymentPage />} />
               <Route path="/orders/:id/confirmation" element={<OrderConfirmationPage />} />
               </Route>
               {/* Admin product management: wide pages, admin only (the BFF and Catalog enforce the role again). */}

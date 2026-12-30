@@ -49,20 +49,25 @@ test("a new customer registers, buys a product and sees the order", async ({ pag
   await page.getByLabel("Phone").fill("0771234567");
   await page.getByRole("button", { name: "Place order" }).click();
 
-  // Confirmation: the order is placed, the same total, and the cart is empty again
-  await expect(page.getByRole("heading", { name: /Your order is placed/ })).toBeVisible();
+  // Payment page (demo): the same total and the cart is empty again. Success is the default outcome.
+  await expect(page.getByRole("heading", { name: /Pay for order #\d+/ })).toBeVisible();
   await expect(page.getByTestId("order-total")).toHaveText(cartTotal);
   await expect(page.getByRole("link", { name: "Cart (0)" })).toBeVisible();
+  await page.getByRole("button", { name: /^Pay / }).click();
 
-  // The order shows in the history, and its detail says Awaiting payment
+  // Confirmation: the order is paid, for the same total
+  await expect(page.getByRole("heading", { name: /Your order is paid/ })).toBeVisible();
+  await expect(page.getByTestId("order-total")).toHaveText(cartTotal);
+
+  // The order shows in the history, and its detail says Paid
   await page.getByRole("link", { name: "My orders" }).first().click();
   await expect(page.getByRole("heading", { name: "My orders" })).toBeVisible();
   await page.getByRole("link", { name: /^Order #\d+$/ }).first().click();
-  await expect(page.getByText("Awaiting payment", { exact: true })).toBeVisible();
+  await expect(page.getByText("Paid", { exact: true })).toBeVisible();
   await expect(page.getByText(product)).toBeVisible();
 
-  // Clean finish: cancel the order, so the stock is back for the next run
-  await page.getByRole("button", { name: "Cancel order" }).click();
-  await page.getByRole("button", { name: "Yes, cancel order" }).click();
-  await expect(page.getByText("Cancelled", { exact: true })).toBeVisible();
+  // Clean finish: refund the order, so the stock is back for the next run
+  await page.getByRole("button", { name: "Refund order" }).click();
+  await page.getByRole("button", { name: "Yes, refund order" }).click();
+  await expect(page.getByText("Refunded", { exact: true })).toBeVisible();
 });

@@ -88,7 +88,7 @@ export default function CheckoutPage() {
     try {
       const order = await placeOrder(form);
       void reload(); // the backend emptied the cart: the header count must follow
-      navigate(`/orders/${order.id}/confirmation`, { replace: true });
+      navigate(`/orders/${order.id}/pay`, { replace: true }); // next step: pay for it
     } catch (err) {
       const short = shortItems(err);
       if (short) {

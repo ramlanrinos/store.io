@@ -24,7 +24,7 @@ The customer is the user id in the access token (`sub`), never an id from the re
 | POST | `/api/v1/orders/{id}/pay` | one payment attempt: body `{"scenario": "SUCCESS" \| "DECLINED" \| "DELAYED"}`. The amount is the order's own total | 200 with the order, 404, 409, or 503 |
 | POST | `/api/v1/orders/{id}/cancel` | cancel my own order. Unpaid: stock goes back. `PAID`: refunded first, then stock goes back | 200 with the order, 404, 409, or 503 |
 
-The order also shows `failedAttempts` (declined attempts so far) and `paymentPending` (an attempt is still running).
+The order also shows `failedAttempts` (declined attempts so far), `paymentPending` (an attempt is still running) and `paymentId` (the live payment: pending, paid or refunded; `null` before any, and after declines only), which the page uses to load the transactions from Payment.
 
 Statuses: `PENDING` (checkout is running, internal), `PENDING_PAYMENT`, `PAID`, `FAILED`, `CANCELLED`, `REFUNDED`. Only these moves exist (one table in `OrderStatus`): `PENDING` to `PENDING_PAYMENT` or `CANCELLED`; `PENDING_PAYMENT` to `PAID`, `FAILED` or `CANCELLED`; `PAID` to `REFUNDED`.
 
