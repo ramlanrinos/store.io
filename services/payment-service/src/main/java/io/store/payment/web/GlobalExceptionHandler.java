@@ -15,6 +15,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import io.store.payment.payment.IdempotencyKeyReusedException;
 import io.store.payment.payment.OrderAlreadyPaidException;
 import io.store.payment.payment.PaymentNotFoundException;
+import io.store.payment.payment.PaymentNotRefundableException;
 
 /** Turns exceptions into RFC 7807 problem details (application/problem+json). */
 @RestControllerAdvice
@@ -79,6 +80,13 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleOrderAlreadyPaid(OrderAlreadyPaidException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         problem.setTitle("Order already has a payment");
+        return problem;
+    }
+
+    @ExceptionHandler(PaymentNotRefundableException.class)
+    public ProblemDetail handleNotRefundable(PaymentNotRefundableException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Payment cannot be refunded");
         return problem;
     }
 

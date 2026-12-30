@@ -69,4 +69,18 @@ public class InternalPaymentController {
     public PaymentResponse get(@PathVariable long id) {
         return PaymentResponse.from(payments.get(id));
     }
+
+    @Operation(summary = "Refund a payment",
+            description = "Refunds the full amount of a successful payment and records a REFUND transaction. Safe to "
+                    + "repeat: an already refunded payment is returned again and nothing new is written, also when "
+                    + "two calls arrive at the same moment. A payment that is pending or failed was never paid and "
+                    + "is refused (409).")
+    @ApiResponse(responseCode = "200", description = "The refunded payment (first call or repeat)")
+    @ApiResponse(responseCode = "401", description = "Missing or wrong internal key", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "404", description = "No such payment", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "409", description = "The payment is pending or failed, so there is nothing to refund", content = @Content(mediaType = "application/problem+json"))
+    @PostMapping("/{id}/refund")
+    public PaymentResponse refund(@PathVariable long id) {
+        return PaymentResponse.from(payments.refund(id));
+    }
 }

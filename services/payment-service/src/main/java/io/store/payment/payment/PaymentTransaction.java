@@ -1,6 +1,7 @@
 package io.store.payment.payment;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -35,6 +36,10 @@ public class PaymentTransaction {
     @Column(nullable = false, length = 20)
     private PaymentStatus outcome;
 
+    /** Set by MySQL (DEFAULT CURRENT_TIMESTAMP), so it is read-only here. Null on an entity that was just created. */
+    @Column(name = "created_at", insertable = false, updatable = false)
+    private Instant createdAt;
+
     protected PaymentTransaction() {
         // required by JPA
     }
@@ -64,5 +69,9 @@ public class PaymentTransaction {
 
     public PaymentStatus getOutcome() {
         return outcome;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
     }
 }

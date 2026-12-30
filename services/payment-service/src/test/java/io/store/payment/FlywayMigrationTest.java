@@ -48,6 +48,32 @@ class FlywayMigrationTest {
     }
 
     @Test
+    void transactionsMigrationIsApplied() {
+        assertThat(applied("3")).isEqualTo(1);
+    }
+
+    @Test
+    void aPaymentHasOneChargeAndAtMostOneRefund() {
+        insert(301, "tx-key", null, "REFUNDED");
+        Long paymentId = jdbc.queryForObject("SELECT id FROM payments WHERE idempotency_key = 'tx-key'", Long.class);
+        jdbc.update("INSERT INTO transactions (payment_id, type, amount, outcome) VALUES (?, 'CHARGE', 10.00, 'SUCCEEDED')",
+                paymentId);
+        jdbc.update("INSERT INTO transactions (payment_id, type, amount, outcome) VALUES (?, 'REFUND', 10.00, 'SUCCEEDED')",
+                paymentId);
+
+        assertThatThrownBy(() -> jdbc.update(
+                "INSERT INTO transactions (payment_id, type, amount, outcome) VALUES (?, 'REFUND', 10.00, 'SUCCEEDED')",
+                paymentId))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("uq_transactions_payment_type");
+        assertThatThrownBy(() -> jdbc.update(
+                "INSERT INTO transactions (payment_id, type, amount, outcome) VALUES (?, 'CHARGE', 10.00, 'SUCCEEDED')",
+                paymentId))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("uq_transactions_payment_type");
+    }
+
+    @Test
     void theSameIdempotencyKeyCannotCreateTwoPayments() {
         insert(101, "key-same", 101L, "PENDING");
         assertThatThrownBy(() -> insert(102, "key-same", 102L, "PENDING"))

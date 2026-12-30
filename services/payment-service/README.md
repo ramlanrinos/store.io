@@ -21,12 +21,18 @@ Nginx and the BFF never forward these paths. A missing or wrong key is `401`, an
 |---|---|---|---|
 | POST | `/api/v1/internal/payments` | create a payment: header `Idempotency-Key` (1 to 64 characters: letters, digits, `. _ : -`) and body `{"orderId": 5, "customerId": "<uuid>", "amount": "250.00", "scenario": "SUCCESS"}` | `201` new payment, `200` the same request again (the first payment is returned) |
 | GET | `/api/v1/internal/payments/{id}` | read a payment (Order uses it to check a status) | 200, or 404 |
+| POST | `/api/v1/internal/payments/{id}/refund` | refund the full amount of a successful payment (no body, no `Idempotency-Key`) | `200` the refunded payment, also when it was refunded before (nothing new is written); `404`; `409` if the payment is `PENDING` or `FAILED` |
 
 Rules for the create call:
 - The same key with the same request returns the first payment and charges once, also when requests arrive at the same moment.
 - The same key with a different request is `422`.
 - An order that already has a pending or successful payment (under any key) is `409`. A failed payment does not block a new try: the customer retries with a new key.
 - `amount` is LKR with at most 2 decimals and above 0; `scenario` is `SUCCESS`, `DECLINED` or `DELAYED`; a bad value is `400`.
+
+### Refunds
+- Only a `SUCCEEDED` payment can be refunded, and always in full (partial refunds are out of scope). The payment becomes `REFUNDED` and a `REFUND` transaction with the full amount is written, in one database transaction.
+- Refunding again is safe: the answer is `200` with the same payment and nothing new is written. This also holds when two refunds arrive at the same moment: one `UPDATE ... WHERE status = 'SUCCEEDED'` decides the winner, and a unique constraint on `transactions (payment_id, type)` is the safety net.
+- A refunded payment is no longer "live", so its order's `active_order_id` is cleared.
 
 ### Delayed payments and the webhook
 A `DELAYED` payment is created `PENDING`. A background job (every second) moves it to `SUCCEEDED` once it is older than `PAYMENT_DELAY_SECONDS`, in one transaction together with its `CHARGE` record. Only one job run can win that update, so a payment completes once.
@@ -43,6 +49,7 @@ The customer is the user id in the access token (`sub`). A visitor gets `401`, a
 | Method | Path | Does | Success |
 |---|---|---|---|
 | GET | `/api/v1/payments/{id}` | read one of my payments | 200, or 404 (also for someone else's payment) |
+| GET | `/api/v1/payments/{id}/transactions` | the history of one of my payments: `[{id, type, amount, outcome, createdAt}]`, oldest first (`CHARGE`, then `REFUND` if refunded) | 200, or 404 (also for someone else's payment) |
 
 ## Configuration (environment variables)
 | Variable | Meaning | Default |
