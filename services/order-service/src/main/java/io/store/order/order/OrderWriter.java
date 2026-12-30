@@ -73,6 +73,12 @@ class OrderWriter {
         return orders.failWhenOutOfAttempts(orderId, maxAttempts) == 1;
     }
 
+    /** PENDING_PAYMENT to FAILED because the customer did not pay in time. True if this call made the change. */
+    boolean failTimedOut(long orderId) {
+        OrderStatus.PENDING_PAYMENT.requireMoveTo(OrderStatus.FAILED);
+        return orders.failTimedOut(orderId) == 1;
+    }
+
     boolean eventSeen(String eventId) {
         return orders.eventCount(eventId) > 0;
     }

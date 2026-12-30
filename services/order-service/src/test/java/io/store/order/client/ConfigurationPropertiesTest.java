@@ -7,6 +7,7 @@ import java.time.Duration;
 
 import org.junit.jupiter.api.Test;
 
+import io.store.order.order.OrderTimeoutProperties;
 import io.store.order.security.InternalProperties;
 
 /** The service refuses to start with a missing or weak secret or without the addresses of Cart and Catalog. */
@@ -63,5 +64,18 @@ class ConfigurationPropertiesTest {
         assertThat(payment.maxAttempts()).isEqualTo(3);
         assertThatThrownBy(() -> new PaymentProperties("http://payment:8080", null, null, "0123456789abcdef", 0))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("at least 1");
+    }
+
+    @Test
+    void theTimeoutDefaultsToFifteenMinutesAndTheJobRunsEveryThirtySeconds() {
+        OrderTimeoutProperties timeout = new OrderTimeoutProperties(null, null, null);
+
+        assertThat(timeout.minutes()).isEqualTo(15);
+        assertThat(timeout.pollSeconds()).isEqualTo(30);
+        assertThat(timeout.schedulerEnabled()).isTrue();
+        assertThatThrownBy(() -> new OrderTimeoutProperties(0, null, null)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("PAYMENT_TIMEOUT_MINUTES");
+        assertThatThrownBy(() -> new OrderTimeoutProperties(null, 0, null)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("ORDER_TIMEOUT_POLL_SECONDS");
     }
 }

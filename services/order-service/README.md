@@ -33,6 +33,7 @@ Statuses: `PENDING` (checkout is running, internal), `PENDING_PAYMENT`, `PAID`, 
 - `SUCCESS`: the order becomes `PAID`. `DECLINED`: it stays `PENDING_PAYMENT` and the attempt is counted once; after `PAYMENT_MAX_ATTEMPTS` declines it becomes `FAILED` and the stock goes back to Catalog. `DELAYED`: the attempt stays pending (no second pay, no cancel) until Payment's webhook says it succeeded.
 - If Payment is slow or down the answer is `503` and the order is unchanged; trying again is safe.
 - The answer to the pay call and the webhook go through the same idempotent method. If a payment succeeds after its order was cancelled or failed, Order asks Payment for a refund at once.
+- Payment timeout: a job runs every `ORDER_TIMEOUT_POLL_SECONDS`. An order still `PENDING_PAYMENT` after `PAYMENT_TIMEOUT_MINUTES` (counted from `created_at`) is checked: if it has a pending attempt, Order asks Payment first, and a `SUCCEEDED` answer makes it `PAID`. Otherwise one conditional update makes it `FAILED` (only one caller can win the race with a payment or a cancel) and the stock goes back to Catalog, best effort. Running the job again is safe. If Payment cannot be reached the order is skipped until the next run. A payment that succeeds later is refunded.
 - Cancelling a `PAID` order: the refund call comes first, then the stock is released and the order becomes `REFUNDED`. If either call fails the answer is `503`, the order stays `PAID`, and a retry is safe (the refund and the release are idempotent). Orders that were `CONFIRMED` before M5 became `PAID` without a payment id; cancelling one asks for no refund because nothing was charged.
 
 ### Payment webhook (called by Payment only)
@@ -82,6 +83,8 @@ Flyway migrations:
 | `PAYMENT_CONNECT_TIMEOUT` / `PAYMENT_READ_TIMEOUT` | how long to wait to connect to Payment / for its answer | `2s` / `5s` |
 | `PAYMENT_WEBHOOK_SECRET` | the secret Payment signs its webhooks with, at least 16 characters. The same value goes to Payment. Never commit it. | none (required) |
 | `PAYMENT_MAX_ATTEMPTS` | declined attempts before an order is `FAILED` | `3` |
+| `PAYMENT_TIMEOUT_MINUTES` | minutes an order may stay `PENDING_PAYMENT` before the timeout job fails it | `15` |
+| `ORDER_TIMEOUT_POLL_SECONDS` | how often the timeout job runs | `30` |
 | `SERVER_PORT` | HTTP port | `8080` |
 
 ## Build and test

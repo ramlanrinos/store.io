@@ -49,3 +49,10 @@ payment:
   webhook-secret: ${PAYMENT_WEBHOOK_SECRET}
   # Declined attempts an order gets before it is FAILED.
   max-attempts: ${PAYMENT_MAX_ATTEMPTS:3}
+
+order:
+  timeout:
+    # An order that is still PENDING_PAYMENT after this many minutes is failed and its stock goes back (ADR-0009).
+    minutes: ${PAYMENT_TIMEOUT_MINUTES:15}
+    # How often the job looks for such orders.
+    poll-seconds: ${ORDER_TIMEOUT_POLL_SECONDS:30}
