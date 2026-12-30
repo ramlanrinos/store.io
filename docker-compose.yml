@@ -106,6 +106,10 @@ services:
       DB_URL: jdbc:mysql://mysql:3306/${PAYMENT_DB_NAME}
       DB_USER: ${PAYMENT_DB_USER}
       DB_PASSWORD: ${PAYMENT_DB_PASSWORD}
+      # Payment only verifies tokens (a customer reads their own payments), so it gets the public key (ADR-0005).
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?Set JWT_PUBLIC_KEY in .env (see services/auth-service/README.md)}
+      # Shared secret Order sends to Payment's internal API (ADR-0008, ADR-0009).
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env (see .env.example)}
 
   bff:
     build: ./bff
