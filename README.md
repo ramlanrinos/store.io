@@ -62,7 +62,7 @@ In CI it is the job `e2e test (Playwright)`.
   `X-Internal-Key`. A browser can never reach a service, so that last check calls the services from inside the Compose
   network with `docker compose exec` (it prints `SKIP` if Compose is not available; set `COMPOSE="docker compose -p name --env-file file"` if you started the stack that way).
 ```bash
-# .env must contain JWT_PRIVATE_KEY / JWT_PUBLIC_KEY (see services/auth-service/README.md), INTERNAL_API_KEY (openssl rand -hex 24) and the seeded admin:
+# .env must contain JWT_PRIVATE_KEY / JWT_PUBLIC_KEY (see services/auth-service/README.md), INTERNAL_API_KEY and PAYMENT_WEBHOOK_SECRET (both: openssl rand -hex 24) and the seeded admin:
 #   INITIAL_ADMIN_EMAIL=admin@example.com
 #   INITIAL_ADMIN_PASSWORD=choose-a-password-1
 docker compose up --build -d

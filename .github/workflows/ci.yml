@@ -81,6 +81,12 @@ jobs:
           echo "::add-mask::$INTERNAL_KEY"
           sed -i '/^INTERNAL_API_KEY=/d' .env
           echo "INTERNAL_API_KEY=$INTERNAL_KEY" >> .env
+      - name: Generate a throwaway webhook secret
+        run: |
+          WEBHOOK_SECRET="$(openssl rand -hex 24)"
+          echo "::add-mask::$WEBHOOK_SECRET"
+          sed -i '/^PAYMENT_WEBHOOK_SECRET=/d' .env
+          echo "PAYMENT_WEBHOOK_SECRET=$WEBHOOK_SECRET" >> .env
       # A throwaway admin for the smoke test: random password, masked in the logs, used only in this job.
       - name: Create a throwaway admin for the smoke test
         run: |
@@ -135,6 +141,12 @@ jobs:
           echo "::add-mask::$INTERNAL_KEY"
           sed -i '/^INTERNAL_API_KEY=/d' .env
           echo "INTERNAL_API_KEY=$INTERNAL_KEY" >> .env
+      - name: Generate a throwaway webhook secret
+        run: |
+          WEBHOOK_SECRET="$(openssl rand -hex 24)"
+          echo "::add-mask::$WEBHOOK_SECRET"
+          sed -i '/^PAYMENT_WEBHOOK_SECRET=/d' .env
+          echo "PAYMENT_WEBHOOK_SECRET=$WEBHOOK_SECRET" >> .env
       - run: docker compose up --build -d
       - name: Wait until all five services are UP through the frontend and BFF
         run: |

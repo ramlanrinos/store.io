@@ -110,6 +110,10 @@ services:
       JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?Set JWT_PUBLIC_KEY in .env (see services/auth-service/README.md)}
       # Shared secret Order sends to Payment's internal API (ADR-0008, ADR-0009).
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env (see .env.example)}
+      # Payment signs the webhooks it sends to Order with this secret (ADR-0009).
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?Set PAYMENT_WEBHOOK_SECRET in .env (see .env.example)}
+      ORDER_SERVICE_URL: http://order-service:8080
+      PAYMENT_DELAY_SECONDS: ${PAYMENT_DELAY_SECONDS:-5}
 
   bff:
     build: ./bff
