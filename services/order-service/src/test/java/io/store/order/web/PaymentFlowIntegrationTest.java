@@ -155,7 +155,7 @@ class PaymentFlowIntegrationTest {
     void checkoutThenPayWithSuccessMakesTheOrderPaid() throws Exception {
         long id = checkoutOneMouse();
 
-        pay(id, "SUCCESS", token).andExpect(status().isOk())
+        ResultActions paid = pay(id, "SUCCESS", token).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PAID"))
                 .andExpect(jsonPath("$.paymentPending").value(false))
                 .andExpect(jsonPath("$.failedAttempts").value(0));
@@ -167,6 +167,9 @@ class PaymentFlowIntegrationTest {
         assertThat(payment.status()).isEqualTo("SUCCEEDED");
         assertThat(jdbc.queryForObject("SELECT payment_id FROM orders WHERE id = ?", Long.class, id))
                 .isEqualTo(payment.id());
+        // The order shows its payment id, so the page can load the transactions.
+        paid.andExpect(jsonPath("$.paymentId").value((int) payment.id()));
+        show(id).andExpect(jsonPath("$.paymentId").value((int) payment.id()));
         assertThat(CATALOG.stockOf(1)).isEqualTo(19); // paid orders keep their stock
     }
 
@@ -188,7 +191,8 @@ class PaymentFlowIntegrationTest {
 
         pay(id, "DECLINED", token).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PENDING_PAYMENT"))
-                .andExpect(jsonPath("$.failedAttempts").value(1));
+                .andExpect(jsonPath("$.failedAttempts").value(1))
+                .andExpect(jsonPath("$.paymentId").value(org.hamcrest.Matchers.nullValue())); // a decline stores no payment
         pay(id, "SUCCESS", token).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PAID"))
                 .andExpect(jsonPath("$.failedAttempts").value(1));
@@ -220,7 +224,8 @@ class PaymentFlowIntegrationTest {
 
         pay(id, "DELAYED", token).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PENDING_PAYMENT"))
-                .andExpect(jsonPath("$.paymentPending").value(true));
+                .andExpect(jsonPath("$.paymentPending").value(true))
+                .andExpect(jsonPath("$.paymentId").isNotEmpty());
 
         pay(id, "SUCCESS", token).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("Order cannot be paid"));
