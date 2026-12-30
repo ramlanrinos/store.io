@@ -23,7 +23,7 @@ interface Call {
   body?: unknown;
 }
 
-// A fake Auth (login and me) plus a fake Cart and a fake Order. Every call to Cart and Order is recorded.
+// A fake Auth (login and me) plus a fake Cart, Order and Payment. Every call to them is recorded.
 let calls: Call[];
 let reply: (call: Call) => Response;
 
@@ -42,7 +42,7 @@ function fakeFetch() {
       }
       return json(404, {});
     }
-    if (url.host === "cart" || url.host === "order") {
+    if (url.host === "cart" || url.host === "order" || url.host === "payment") {
       const call = { host: url.host, method: init.method ?? "GET", url, headers, body };
       calls.push(call);
       return reply(call);
@@ -76,6 +76,9 @@ const ALL: [Verb, string][] = [
   ["get", "/bff/orders"],
   ["get", "/bff/orders/1"],
   ["post", "/bff/orders/1/cancel"],
+  ["post", "/bff/orders/1/pay"],
+  ["get", "/bff/payments/1"],
+  ["get", "/bff/payments/1/transactions"],
 ];
 
 describe("who may use the cart and order routes", () => {
@@ -307,6 +310,156 @@ describe("order routes", () => {
     const res = await request(app).post("/bff/orders").set("Origin", ORIGIN).set("Cookie", cookie).send(address);
     expect(res.status).toBe(502);
     expect(res.body.detail).toBe("Order service unavailable");
+  });
+});
+
+describe("pay route", () => {
+  const post = (app: ReturnType<typeof makeApp>, cookie: string, path: string) =>
+    request(app).post(path).set("Origin", ORIGIN).set("Cookie", cookie);
+
+  it("forwards only the scenario, with the session's token", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    const order = { id: 7, status: "PAID", total: 150.5, failedAttempts: 0, paymentPending: false };
+    reply = () => json(200, order);
+
+    const res = await post(app, cookie, "/bff/orders/7/pay").send({
+      scenario: "SUCCESS",
+      amount: 1,
+      customerId: "evil",
+      idempotencyKey: "mine",
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(order);
+    expect(calls).toHaveLength(1);
+    expect(`${calls[0]!.method} ${calls[0]!.host}${calls[0]!.url.pathname}`).toBe("POST order/api/v1/orders/7/pay");
+    expect(calls[0]!.headers.Authorization).toBe("Bearer access-CUSTOMER");
+    expect(calls[0]!.body).toEqual({ scenario: "SUCCESS" });
+    expect(Object.keys(calls[0]!.headers).map((h) => h.toLowerCase())).not.toContain("idempotency-key");
+  });
+
+  it("accepts each allowed scenario", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    for (const scenario of ["SUCCESS", "DECLINED", "DELAYED"]) {
+      expect((await post(app, cookie, "/bff/orders/7/pay").send({ scenario })).status).toBe(200);
+    }
+    expect(calls.map((c) => (c.body as { scenario: string }).scenario)).toEqual(["SUCCESS", "DECLINED", "DELAYED"]);
+  });
+
+  it("answers 400 without calling Order for a missing, wrong or odd scenario", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    const bad: unknown[] = [{}, { scenario: "success" }, { scenario: "FREE" }, { scenario: 1 }, { scenario: ["SUCCESS"] }, { scenario: null }];
+    for (const body of bad) {
+      const res = await post(app, cookie, "/bff/orders/7/pay").send(body as object);
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      expect(res.headers["content-type"]).toContain("application/problem+json");
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("passes Order's answers through: 409, 404 and 503", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    for (const status of [409, 404, 503]) {
+      reply = () => json(status, { type: "about:blank", title: "x", status });
+      const res = await post(app, cookie, "/bff/orders/7/pay").send({ scenario: "SUCCESS" });
+      expect(res.status).toBe(status);
+      expect(res.body.status).toBe(status);
+    }
+  });
+
+  it("answers 404 without calling Order when the id is not a number", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    for (const id of ["abc", "..%2Fadmin", "1.5", "-1"]) {
+      expect((await post(app, cookie, `/bff/orders/${id}/pay`).send({ scenario: "SUCCESS" })).status).toBe(404);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("answers 502 problem details when Order is unreachable", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("refused"))));
+    const res = await post(app, cookie, "/bff/orders/7/pay").send({ scenario: "SUCCESS" });
+    expect(res.status).toBe(502);
+    expect(res.body.detail).toBe("Order service unavailable");
+  });
+
+  it("passes the refund of a PAID order (cancel) through", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    reply = () => json(200, { id: 7, status: "REFUNDED" });
+    const res = await post(app, cookie, "/bff/orders/7/cancel").send({});
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe("REFUNDED");
+    expect(calls[0]!.url.pathname).toBe("/api/v1/orders/7/cancel");
+    reply = () => json(503, { status: 503 });
+    expect((await post(app, cookie, "/bff/orders/7/cancel").send({})).status).toBe(503);
+  });
+});
+
+describe("payment routes", () => {
+  it("forward a payment and its transactions to Payment with the session's token", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    const payment = { id: 5, orderId: 7, status: "SUCCEEDED", amount: 150.5 };
+    const transactions = [{ type: "CHARGE", amount: 150.5 }];
+    reply = (call) => json(200, call.url.pathname.endsWith("/transactions") ? transactions : payment);
+
+    const one = await request(app).get("/bff/payments/5").set("Cookie", cookie);
+    const history = await request(app).get("/bff/payments/5/transactions?customerId=evil").set("Cookie", cookie);
+
+    expect(one.body).toEqual(payment);
+    expect(history.body).toEqual(transactions);
+    expect(calls.map((c) => `${c.method} ${c.host}${c.url.pathname}${c.url.search}`)).toEqual([
+      "GET payment/api/v1/payments/5",
+      "GET payment/api/v1/payments/5/transactions",
+    ]);
+    expect(calls.every((c) => c.headers.Authorization === "Bearer access-CUSTOMER")).toBe(true);
+    expect(Object.keys(calls[0]!.headers).map((h) => h.toLowerCase())).not.toContain("x-internal-key");
+  });
+
+  it("pass Payment's 404 through (someone else's payment looks like a missing one)", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    reply = () => json(404, { type: "about:blank", title: "Not Found", status: 404 });
+    expect((await request(app).get("/bff/payments/5").set("Cookie", cookie)).status).toBe(404);
+    expect((await request(app).get("/bff/payments/5/transactions").set("Cookie", cookie)).status).toBe(404);
+  });
+
+  it("answer 404 without calling Payment when the id is not a number", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    for (const id of ["abc", "..%2Fadmin", "1.5", "-1"]) {
+      expect((await request(app).get(`/bff/payments/${id}`).set("Cookie", cookie)).status).toBe(404);
+      expect((await request(app).get(`/bff/payments/${id}/transactions`).set("Cookie", cookie)).status).toBe(404);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("do not reach Payment's internal API", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    for (const path of ["/bff/payments/internal/payments/5", "/bff/payments/5/refund", "/bff/internal/payments/5"]) {
+      for (const verb of ["get", "post"] as const) {
+        const res = await request(app)[verb](path).set("Origin", ORIGIN).set("Cookie", cookie).send({});
+        expect(res.status, `${verb} ${path}`).toBe(404);
+      }
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("answer 502 problem details when Payment is unreachable", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("refused"))));
+    const res = await request(app).get("/bff/payments/5").set("Cookie", cookie);
+    expect(res.status).toBe(502);
+    expect(res.body.detail).toBe("Payment service unavailable");
   });
 });
 

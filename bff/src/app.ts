@@ -1,6 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import { AuthClient, UpstreamError } from "./authClient.js";
-import { CartClient, CatalogClient, OrderClient } from "./catalogClient.js";
+import { CartClient, CatalogClient, OrderClient, PaymentClient } from "./catalogClient.js";
 import type { Config } from "./config.js";
 import { csrfGuard } from "./middleware/csrf.js";
 import { requireSession } from "./middleware/session.js";
@@ -10,6 +10,7 @@ import { authRoutes } from "./routes/auth.js";
 import { cartRoutes } from "./routes/cart.js";
 import { catalogRoutes } from "./routes/catalog.js";
 import { orderRoutes } from "./routes/orders.js";
+import { paymentRoutes } from "./routes/payments.js";
 import { SessionStore } from "./session/store.js";
 import { getStatus } from "./status.js";
 
@@ -25,6 +26,7 @@ export function createApp(config: Config, deps: Deps = {}) {
   const catalog = new CatalogClient(config);
   const cart = new CartClient(config);
   const orders = new OrderClient(config);
+  const payments = new PaymentClient(config);
   const session = requireSession(config, store, auth, now);
 
   const app = express();
@@ -41,7 +43,7 @@ export function createApp(config: Config, deps: Deps = {}) {
   });
 
   // Everything that needs a session: no caching, JSON bodies, CSRF guard, then the routes.
-  const guarded = ["/bff/auth", "/bff/admin", "/bff/cart", "/bff/orders"];
+  const guarded = ["/bff/auth", "/bff/admin", "/bff/cart", "/bff/orders", "/bff/payments"];
   for (const prefix of guarded) {
     app.use(prefix, (_req, res, next) => {
       res.setHeader("Cache-Control", "no-store");
@@ -53,6 +55,7 @@ export function createApp(config: Config, deps: Deps = {}) {
   app.use("/bff/admin", adminRoutes(auth, catalog, session));
   app.use("/bff/cart", cartRoutes(cart, session));
   app.use("/bff/orders", orderRoutes(orders, session));
+  app.use("/bff/payments", paymentRoutes(payments, session));
 
   // Public catalog reads: no session, no CSRF guard (GET only). The BFF sends no token to Catalog for these.
   app.use("/bff/catalog", catalogRoutes(catalog));
