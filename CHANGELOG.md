@@ -5,6 +5,59 @@ and the project uses [Semantic Versioning](https://semver.org/). One entry per t
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+Milestone 5, demo payments: checkout now goes through a simulated payment gateway that behaves like a real one. A customer
+pays, can be declined and try again, can wait for a delayed result, and can get a refund. Sending the same payment or the
+same checkout twice never charges or orders twice. There is no real card data anywhere.
+
+### Added
+- **Payment service:** demo scenarios `SUCCESS`, `DECLINED` and `DELAYED` (the customer picks one; no card fields), an
+  `Idempotency-Key` on every payment (the same key and request returns the first payment, the same key with another request
+  is `422`, a second live payment for the same order is `409`), full refunds, a transaction history per payment, and a
+  signed webhook to Order (HMAC-SHA256 of timestamp and body with `PAYMENT_WEBHOOK_SECRET`, retried with the same event id).
+  Payment's internal API needs the `X-Internal-Key` header.
+- **Order service:** states `PENDING_PAYMENT`, `PAID`, `FAILED` and `REFUNDED`; `POST /api/v1/orders/{id}/pay` (the amount is
+  always Order's own stored total); a webhook receiver that checks the signature and the age of the timestamp and applies
+  each event once; a limit of declined attempts (`PAYMENT_MAX_ATTEMPTS`, default 3) after which the order fails and the stock
+  goes back; a payment timeout job that fails unpaid orders and gives the stock back (`PAYMENT_TIMEOUT_MINUTES`, default 15,
+  checked every `ORDER_TIMEOUT_POLL_SECONDS`, default 30); cancelling a `PAID` order refunds it first.
+- **Idempotent checkout (closes #96):** `POST /bff/orders` needs an `Idempotency-Key`. The same key and address returns the
+  first order (`200`, nothing reserved twice); the same key with another address is `422`; a checkout still running or
+  already failed is `409`. Two requests at the same moment are decided by a unique constraint (Flyway V5).
+- **BFF:** `POST /bff/orders/:id/pay`, `GET /bff/payments/:id` and its transactions; the checkout `Idempotency-Key` is passed
+  on (the only route that does).
+- **Frontend:** a payment page with the three demo outcomes, polling while a delayed payment is pending, payment history and
+  "Refund order" on the order detail, and one random idempotency key per checkout attempt (kept when the outcome is unknown,
+  replaced after a final answer).
+- **Tests and CI:** Order 137, Payment 81 (Auth 122, Catalog 137 and Cart 72 unchanged), 89 BFF and 172 frontend tests. The
+  smoke test covers pay, refund, decline then retry, a delayed payment through the webhook, a forged webhook, Payment's
+  idempotency and internal key, the payment timeout, and checkout replay. Playwright has two more tests (decline then retry,
+  and pay then refund). The CI smoke job shortens the payment timeout to one minute so the timeout can be tested.
+- **Decision:** ADR-0009 (payments, idempotency and webhooks).
+- New environment variables: `INTERNAL_API_KEY` for Payment too, and `PAYMENT_WEBHOOK_SECRET` (at least 16 characters, the
+  same value in Payment and Order; both required). Optional: `PAYMENT_DELAY_SECONDS`, `PAYMENT_MAX_ATTEMPTS`,
+  `PAYMENT_TIMEOUT_MINUTES`, `ORDER_TIMEOUT_POLL_SECONDS`. Add the two required ones to your local `.env`
+  (for example `openssl rand -hex 24`) before `docker compose up`.
+
+### Changed
+- Checkout now requires an `Idempotency-Key` header (the frontend sends it). After checkout the customer goes to the payment
+  page and the order waits in `PENDING_PAYMENT`.
+- The order state `CONFIRMED` is retired; old orders became `PAID` in the migration.
+
+### Known limitations
+- A checkout that crashes midway stays "in progress" and keeps its stock reserved until a cleanup job exists (issue #97).
+- Payment is a simulation: no real gateway and no real card data. Only full refunds, started by the customer. Admin-initiated
+  refunds come in M6.
+- Order talks to Payment with plain HTTP calls. If Payment is down, paying answers `503` and the order is unchanged; there is
+  no event queue or saga yet (M7).
+- One shared `INTERNAL_API_KEY` for all service-to-service calls, with no rotation. One shared webhook secret.
+- CI can still fail from download limits (Maven Central `429`, Docker Hub `500`), and a few concurrency tests can be slow on a
+  busy runner (issue #98 covers the downloads).
+- The smoke and end-to-end tests for payments were first run in CI and not shown to fail under deliberate breakage on the
+  full stack; the service tests cover the same behaviour.
+- There are no emails or notifications, and after login a visitor lands on the home page.
+
 ## [0.4.0] - 2026-12-26
 
 Milestone 4, cart and checkout: a customer can fill a cart, place an order, see it in the order history and cancel it,
