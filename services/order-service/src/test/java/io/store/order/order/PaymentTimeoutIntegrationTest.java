@@ -212,6 +212,7 @@ class PaymentTimeoutIntegrationTest {
         UUID other = UUID.randomUUID();
         CART.put(other, 1, 1);
         long plain = idOf(mockMvc.perform(post(ORDERS).header(HttpHeaders.AUTHORIZATION, TestTokens.bearer("CUSTOMER", other))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON).content(ADDRESS)).andExpect(status().isCreated()));
         makeOld(plain);
         PAYMENT.failWith(500);
@@ -280,6 +281,7 @@ class PaymentTimeoutIntegrationTest {
     private long checkoutOneMouse() throws Exception {
         CART.put(customer, 1, 1);
         return idOf(mockMvc.perform(post(ORDERS).header(HttpHeaders.AUTHORIZATION, token)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON).content(ADDRESS)).andExpect(status().isCreated()));
     }
 

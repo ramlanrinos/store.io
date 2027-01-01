@@ -1,12 +1,14 @@
 package io.store.order.web;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -20,6 +22,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 
 import io.store.order.docs.OpenApiConfig;
@@ -42,17 +45,25 @@ public class OrderController {
             description = "Turns the customer's cart into an order. The items come from the cart; only the delivery "
                     + "address is sent. Stock is reserved all-or-nothing and the prices are Catalog's prices at "
                     + "this moment. The order is PENDING_PAYMENT (nothing is paid yet) and the cart is emptied. "
-                    + "Pay it with POST /{id}/pay.")
+                    + "Pay it with POST /{id}/pay. The Idempotency-Key header is required: the same key (and the same "
+                    + "address) never creates a second order, the first order is returned again.")
     @ApiResponse(responseCode = "201", description = "The order, waiting for payment")
-    @ApiResponse(responseCode = "400", description = "Invalid address, or the cart is empty", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "200", description = "A replay: the order that this Idempotency-Key created earlier")
+    @ApiResponse(responseCode = "400", description = "Invalid address or Idempotency-Key, or the cart is empty", content = @Content(mediaType = "application/problem+json"))
     @ApiResponse(responseCode = "401", description = "No valid token", content = @Content(mediaType = "application/problem+json"))
     @ApiResponse(responseCode = "403", description = "Not a customer", content = @Content(mediaType = "application/problem+json"))
-    @ApiResponse(responseCode = "409", description = "Not enough stock; the problem lists every short product and the order is stored as CANCELLED", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "409", description = "Not enough stock (the problem lists every short product and the order is stored as CANCELLED), or the Idempotency-Key is still in progress or belongs to a failed checkout", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "422", description = "The Idempotency-Key was used for a different address", content = @Content(mediaType = "application/problem+json"))
     @ApiResponse(responseCode = "503", description = "Cart or Catalog could not be reached in time", content = @Content(mediaType = "application/problem+json"))
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public OrderResponse checkout(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CheckoutRequest request) {
-        return OrderResponse.from(orders.checkout(CurrentCustomer.id(jwt), request.shipping().toAddress()));
+    public ResponseEntity<OrderResponse> checkout(@AuthenticationPrincipal Jwt jwt,
+            @RequestHeader("Idempotency-Key") @Pattern(regexp = "[A-Za-z0-9_-]{8,64}",
+                    message = "must be 8 to 64 characters: letters, digits, - and _") String idempotencyKey,
+            @Valid @RequestBody CheckoutRequest request) {
+        OrderService.CheckoutResult result = orders.checkout(CurrentCustomer.id(jwt), idempotencyKey,
+                request.shipping().toAddress());
+        return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(OrderResponse.from(result.order()));
     }
 
     @Operation(summary = "My orders", description = "The customer's orders, newest first, one page at a time.")

@@ -32,7 +32,7 @@ The Node.js backend-for-frontend (see ADR-0002). It is the only backend the brow
 | PUT | `/bff/cart/items/{productId}` | CUSTOMER. Set the quantity: `{"quantity"}`. |
 | DELETE | `/bff/cart/items/{productId}` | CUSTOMER. Remove a product (`204`). Send `{}` as the body. |
 | DELETE | `/bff/cart` | CUSTOMER. Empty the cart (`204`). Send `{}` as the body. |
-| POST | `/bff/orders` | CUSTOMER. Check out. Body: `{"shipping": {"name","line1","line2","city","phone"}}`. The items come from the cart. `201` with the order. |
+| POST | `/bff/orders` | CUSTOMER. Check out. Header `Idempotency-Key` (passed to Order untouched, the only route that passes it; Order answers `400` if it is missing or malformed). Body: `{"shipping": {"name","line1","line2","city","phone"}}`. The items come from the cart. `201` with the order, `200` for a replay of the same key, `422` for the same key with another address, `409` while that checkout is still running or after it failed. |
 | GET | `/bff/orders` | CUSTOMER. My orders, newest first. Forwards only `page` and `size`. |
 | GET | `/bff/orders/{id}` | CUSTOMER. One of my orders (`404` if it is not mine). |
 | POST | `/bff/orders/{id}/pay` | CUSTOMER. One payment attempt. Body: `{"scenario": "SUCCESS" \| "DECLINED" \| "DELAYED"}`. Any other value is `400` and Order is not called; only `scenario` is forwarded. Order's answer (`200`, `404`, `409`, `503`) passes through. |

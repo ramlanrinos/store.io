@@ -44,9 +44,9 @@ class FlywayMigrationTest {
     @Test
     void allMigrationsAreApplied() {
         Integer applied = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('1', '2', '3', '4') AND success = 1",
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('1', '2', '3', '4', '5') AND success = 1",
                 Integer.class);
-        assertThat(applied).isEqualTo(4);
+        assertThat(applied).isEqualTo(5);
     }
 
     @Test
@@ -99,6 +99,24 @@ class FlywayMigrationTest {
         jdbc.update("INSERT INTO payment_events (event_id) VALUES ('pay-1-PAYMENT_SUCCEEDED')");
         assertThatThrownBy(() -> jdbc.update("INSERT INTO payment_events (event_id) VALUES ('pay-1-PAYMENT_SUCCEEDED')"))
                 .isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    void aCheckoutKeyIsUniquePerCustomerAndOldOrdersNeedNone() {
+        String a = "11111111-1111-1111-1111-111111111111";
+        String b = "22222222-2222-2222-2222-222222222222";
+        String insert = "INSERT INTO orders (customer_id, status, shipping_name, shipping_line1, shipping_city, "
+                + "shipping_phone, idempotency_key, request_hash) VALUES (?, 'PENDING', 'A', 'B', 'C', '0771234567', ?, ?)";
+        String hash = "0".repeat(64);
+        jdbc.update(insert, a, "key-for-checkout-1", hash);
+        jdbc.update(insert, b, "key-for-checkout-1", hash); // another customer may use the same key
+        assertThatThrownBy(() -> jdbc.update(insert, a, "key-for-checkout-1", hash))
+                .isInstanceOf(DataAccessException.class);
+        // Orders without a key (all orders from before M5) can exist many times.
+        String old = "INSERT INTO orders (customer_id, status, shipping_name, shipping_line1, shipping_city, "
+                + "shipping_phone) VALUES (?, 'PAID', 'A', 'B', 'C', '0771234567')";
+        jdbc.update(old, a);
+        jdbc.update(old, a);
     }
 
     /** Runs V1 to V3 on a separate database, adds an old CONFIRMED order, then runs V4 (ADR-0009: CONFIRMED becomes PAID). */

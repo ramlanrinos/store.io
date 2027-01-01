@@ -9,6 +9,7 @@ export interface ServiceRequest {
   query?: URLSearchParams;
   body?: unknown;
   accessToken?: string; // set for calls on behalf of a signed-in user; public calls send no token at all
+  idempotencyKey?: string; // the browser's Idempotency-Key, passed on untouched (only checkout uses it)
 }
 
 // Thin wrapper for calling one backend service. It does no business logic: it forwards and returns whatever the
@@ -21,9 +22,10 @@ export class ServiceClient {
     private readonly timeoutMs = 5000,
   ) {}
 
-  async request(method: string, path: string, { query, body, accessToken }: ServiceRequest = {}): Promise<ServiceReply> {
+  async request(method: string, path: string, { query, body, accessToken, idempotencyKey }: ServiceRequest = {}): Promise<ServiceReply> {
     const headers: Record<string, string> = {};
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+    if (idempotencyKey !== undefined) headers["Idempotency-Key"] = idempotencyKey;
     if (body !== undefined) headers["Content-Type"] = "application/json";
     const qs = query && query.size > 0 ? `?${query.toString()}` : "";
     try {

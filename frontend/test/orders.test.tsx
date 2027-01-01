@@ -25,7 +25,7 @@ interface FakeOrder {
 let role: "CUSTOMER" | "ADMIN" | null;
 let lines: { productId: number; quantity: number }[];
 let orders: FakeOrder[];
-let requests: { method: string; path: string; body?: any }[];
+let requests: { method: string; path: string; body?: any; headers: Record<string, string> }[];
 let postReply: (() => Response | Promise<Response>) | undefined; // overrides POST /bff/orders
 let cancelReply: (() => Response) | undefined; // overrides the cancel call
 let ordersGet: (() => Response | Promise<Response>) | undefined; // overrides GET /bff/orders
@@ -63,7 +63,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     const body = init.body ? JSON.parse(init.body as string) : undefined;
-    requests.push({ method, path, body });
+    requests.push({ method, path, body, headers: (init.headers ?? {}) as Record<string, string> });
     if (path === "/bff/auth/me") return role ? json({ id: "u1", role }) : json({ status: 401 }, 401);
     if (path === "/bff/cart" && method === "GET") return json(cartJson());
     if (path === "/bff/orders" && method === "POST") {
@@ -310,6 +310,118 @@ describe("checkout page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("The shop is busy right now");
     expect(screen.getByRole("button", { name: "Place order" })).toBeEnabled();
     expect(where()).toBe("/checkout");
+  });
+});
+
+describe("checkout idempotency key", () => {
+  const keys = () => posts().map((r) => r.headers["Idempotency-Key"]);
+  const place = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Place order" }));
+  };
+
+  async function openCheckout() {
+    open("/checkout");
+    await screen.findByRole("button", { name: "Place order" });
+    fill(validAddress);
+  }
+
+  it("is sent with the order, in the form Order accepts", async () => {
+    await openCheckout();
+    await place();
+    await screen.findByRole("heading", { name: "Pay for order #1" });
+
+    expect(keys()).toHaveLength(1);
+    expect(keys()[0]).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+    expect(requests.filter((r) => r.method === "GET").every((r) => r.headers["Idempotency-Key"] === undefined)).toBe(true);
+  });
+
+  it("is different for two checkouts", async () => {
+    await openCheckout();
+    await place();
+    await screen.findByRole("heading", { name: "Pay for order #1" });
+    cleanup();
+    lines = [{ productId: 7, quantity: 1 }];
+    await openCheckout();
+    await place();
+    await waitFor(() => expect(keys()).toHaveLength(2));
+    expect(keys()[0]).not.toBe(keys()[1]);
+  });
+
+  // The outcome is unknown: Order may have created the order, so the same key must be tried again.
+  it.each([
+    ["no answer at all", () => Promise.reject(new TypeError("network down"))],
+    ["a gateway error (502)", () => json({ title: "Bad Gateway", status: 502 }, 502)],
+    ["a server error (500)", () => json({ title: "Error", status: 500 }, 500)],
+    ["'checkout in progress' (409)", () => json({ title: "Checkout in progress", status: 409 }, 409)],
+  ])("is kept for the retry after %s", async (_name, reply) => {
+    postReply = reply as () => Response | Promise<Response>;
+    await openCheckout();
+    await place();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Place order" })).toBeEnabled());
+    postReply = undefined;
+    await place();
+    await screen.findByRole("heading", { name: "Pay for order #1" });
+
+    expect(keys()).toHaveLength(2);
+    expect(keys()[1]).toBe(keys()[0]);
+  });
+
+  // The server gave a final answer: the next try is a new attempt and needs a new key.
+  it.each([
+    ["a stock problem (409)", () => json({ title: "Insufficient stock", status: 409, errors: [{ productId: 7, requested: 2, available: 1, reason: "INSUFFICIENT_STOCK" }] }, 409)],
+    ["'already failed' (409)", () => json({ title: "Checkout already failed", status: 409 }, 409)],
+    ["a validation error (400)", () => json({ title: "Invalid request", status: 400 }, 400)],
+    ["'key reused' (422)", () => json({ title: "Idempotency key reused", status: 422 }, 422)],
+    ["a busy shop (503)", () => json({ title: "Catalog unavailable", status: 503 }, 503)],
+  ])("is replaced for the next try after %s", async (_name, reply) => {
+    postReply = reply as () => Response;
+    await openCheckout();
+    await place();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Place order" })).toBeEnabled());
+    postReply = undefined;
+    await place();
+    await screen.findByRole("heading", { name: "Pay for order #1" });
+
+    expect(keys()).toHaveLength(2);
+    expect(keys()[1]).not.toBe(keys()[0]);
+  });
+
+  it("is not changed by a double click: one request, one key", async () => {
+    let finish!: () => void;
+    postReply = () => new Promise<Response>((resolve) => { finish = () => resolve(json(makeOrder(1), 201)); });
+    await openCheckout();
+    const form = (await screen.findByRole("button", { name: "Place order" })).closest("form")!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(keys()).toHaveLength(1);
+    orders.push(makeOrder(1));
+    await act(async () => finish());
+    await screen.findByRole("heading", { name: "Pay for order #1" });
+  });
+
+  it.each([
+    [{ title: "Checkout in progress", status: 409 }, 409, "still being placed"],
+    [{ title: "Checkout already failed", status: 409 }, 409, "did not go through"],
+    [{ title: "Idempotency key reused", status: 422 }, 422, "details changed"],
+  ])("explains %j in plain words", async (problem, status, text) => {
+    postReply = () => json(problem, status);
+    await openCheckout();
+    await place();
+    expect(await screen.findByRole("alert")).toHaveTextContent(text);
+  });
+
+  it("makes a usable key even where crypto.randomUUID does not exist", async () => {
+    const original = crypto.randomUUID;
+    // @ts-expect-error simulating a page that is not a secure context
+    crypto.randomUUID = undefined;
+    try {
+      await openCheckout();
+      await place();
+      await screen.findByRole("heading", { name: "Pay for order #1" });
+      expect(keys()[0]).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+    } finally {
+      crypto.randomUUID = original;
+    }
   });
 });
 

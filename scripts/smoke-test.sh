@@ -31,14 +31,15 @@ failures=0
 pass() { echo "PASS  $1"; }
 fail() { echo "FAIL  $1"; failures=$((failures + 1)); }
 
-# call METHOD PATH COOKIEJAR [JSON_BODY]
+# call METHOD PATH COOKIEJAR [JSON_BODY [IDEMPOTENCY_KEY]]
 # Sends a browser-like request. Sets STATUS, and leaves the body in $WORK/body and headers in $WORK/headers.
 call() {
-  local method="$1" path="$2" jar="$3" body="${4:-}"
+  local method="$1" path="$2" jar="$3" body="${4:-}" key="${5:-}"
   local args=(-s -m 10 -X "$method" -o "$WORK/body" -D "$WORK/headers" -w '%{http_code}' -b "$jar" -c "$jar")
   if [ "$method" != "GET" ]; then
     args+=(-H 'Content-Type: application/json' -H "Origin: $ORIGIN" --data "${body:-{\}}")
   fi
+  if [ -n "$key" ]; then args+=(-H "Idempotency-Key: $key"); fi
   STATUS=$(curl "${args[@]}" "$BASE$path" || echo "000")
 }
 
@@ -206,6 +207,13 @@ call GET /bff/orders "$NOJAR";              expect_status "a visitor on the orde
 call GET /bff/cart "$AJAR";                 expect_status "an admin on the cart is refused" 403
 call GET /bff/orders "$AJAR";               expect_status "an admin on the orders is refused" 403
 
+race() { # JAR OUTPUT_PREFIX [IDEMPOTENCY_KEY] -> a checkout in the background (a new key unless one is given)
+  local key="${3:-smoke-key-$RANDOM$RANDOM-r}"
+  ( curl -s -m 20 -X POST -o "$2.body" -w '%{http_code}' -b "$1" -H 'Content-Type: application/json' \
+      -H "Origin: $ORIGIN" -H "Idempotency-Key: $key" --data "$SHIPPING" "$BASE/bff/orders" > "$2.status" 2>/dev/null \
+      || echo 000 > "$2.status" ) &
+}
+
 BUY="SmokeBuy-$RANDOM$RANDOM"
 test_product "$BUY" 5
 BUY_PRODUCT=$BUY_ID
@@ -219,9 +227,14 @@ expect_status "customer adds 2 to the cart" 200
 call GET /bff/cart "$CJAR"
 expect_status "customer views the cart" 200
 expect_body "the cart total is computed by the backend (2 x 1234.50)" '"total":2469'
-call POST /bff/orders "$CJAR" '{"shipping":{"name":"","line1":"","city":"","phone":""}}'
+KEY_A="smoke-key-$RANDOM$RANDOM-a"
+call POST /bff/orders "$CJAR" '{"shipping":{"name":"","line1":"","city":"","phone":""}}' "$KEY_A"
 expect_status "checkout with an empty address is refused" 400
 call POST /bff/orders "$CJAR" "$SHIPPING"
+expect_status "checkout without an Idempotency-Key is refused" 400
+call POST /bff/orders "$CJAR" "$SHIPPING" "short"
+expect_status "checkout with a malformed Idempotency-Key is refused" 400
+call POST /bff/orders "$CJAR" "$SHIPPING" "$KEY_A"
 expect_status "customer checks out" 201
 expect_body "the order is PENDING_PAYMENT (stock reserved, nothing paid)" '"status":"PENDING_PAYMENT"'
 expect_body "the order total is computed by the backend" '"total":2469'
@@ -229,7 +242,14 @@ ORDER_ID=$(json_number id)
 [ "$(stock_of "${BUY_PRODUCT:-0}")" = "3" ] && pass "stock went from 5 to 3" || fail "stock should be 3 after buying 2"
 call GET /bff/cart "$CJAR"
 expect_body "the cart is empty after checkout" '"itemCount":0'
-call POST /bff/orders "$CJAR" "$SHIPPING"
+# Idempotent checkout (#110): the same key again returns the same order, and nothing is reserved a second time.
+call POST /bff/orders "$CJAR" "$SHIPPING" "$KEY_A"
+expect_status "the same key again is a replay" 200
+expect_body "the replay is the same order" "\"id\":${ORDER_ID:-0}"
+[ "$(stock_of "${BUY_PRODUCT:-0}")" = "3" ] && pass "the replay reserved nothing more (stock still 3)" || fail "stock should still be 3 after the replay"
+call POST /bff/orders "$CJAR" '{"shipping":{"name":"Someone Else","line1":"9 Other Road","city":"Kandy","phone":"0712345678"}}' "$KEY_A"
+expect_status "the same key with another address is refused" 422
+call POST /bff/orders "$CJAR" "$SHIPPING" "smoke-key-$RANDOM$RANDOM-b"
 expect_status "checkout with an empty cart is refused" 400
 call GET /bff/orders "$CJAR"
 expect_status "order history" 200
@@ -249,6 +269,29 @@ expect_body "the order is CANCELLED" '"status":"CANCELLED"'
 call POST "/bff/orders/${ORDER_ID:-0}/cancel" "$CJAR"
 expect_status "a second cancel is refused" 409
 
+# Idempotent checkout at the same moment (#110): two requests with one key create exactly one order
+call POST /bff/cart/items "$OTHER_JAR" "{\"productId\":${BUY_PRODUCT:-0},\"quantity\":1}"
+expect_status "the second customer adds 1 to the cart" 200
+KEY_RACE="smoke-key-$RANDOM$RANDOM-race"
+race "$OTHER_JAR" "$WORK/same-a" "$KEY_RACE"
+race "$OTHER_JAR" "$WORK/same-b" "$KEY_RACE"
+wait
+SAME_A=$(cat "$WORK/same-a.status"); SAME_B=$(cat "$WORK/same-b.status")
+if { [ "$SAME_A" = "201" ] && { [ "$SAME_B" = "200" ] || [ "$SAME_B" = "409" ]; }; } \
+   || { [ "$SAME_B" = "201" ] && { [ "$SAME_A" = "200" ] || [ "$SAME_A" = "409" ]; }; }; then
+  pass "two simultaneous checkouts with one key: one 201 and one replay or retry ($SAME_A and $SAME_B)"
+else
+  fail "same key at once: expected one 201 and one 200 or 409, got $SAME_A and $SAME_B"
+fi
+call GET /bff/orders "$OTHER_JAR"
+expect_body "the key created exactly one order" '"totalElements":1'
+[ "$(stock_of "${BUY_PRODUCT:-0}")" = "4" ] && pass "only one unit was reserved (stock 4)" || fail "stock should be 4 after one order of 1"
+call GET /bff/orders "$OTHER_JAR"
+SAME_ORDER=$(grep -o '"id":[0-9]*' "$WORK/body" | head -1 | cut -d: -f2)
+call POST "/bff/orders/${SAME_ORDER:-0}/cancel" "$OTHER_JAR"
+expect_status "the second customer cancels that order" 200
+[ "$(stock_of "${BUY_PRODUCT:-0}")" = "5" ] && pass "cancel put the stock back to 5" || fail "stock should be 5 after the cancel"
+
 # The last item: two customers check out at the same moment, exactly one gets it
 LAST="SmokeLast-$RANDOM$RANDOM"
 test_product "$LAST" 1
@@ -259,10 +302,6 @@ call POST /bff/cart/items "$OTHER_JAR" "{\"productId\":${LAST_PRODUCT:-0},\"quan
 expect_status "the second customer adds the last item" 200
 call POST /bff/cart/items "$THIRD_JAR" "{\"productId\":${LAST_PRODUCT:-0},\"quantity\":1}"
 expect_status "the third customer adds the last item" 200
-race() { # JAR OUTPUT_PREFIX -> a checkout in the background
-  ( curl -s -m 20 -X POST -o "$2.body" -w '%{http_code}' -b "$1" -H 'Content-Type: application/json' \
-      -H "Origin: $ORIGIN" --data "$SHIPPING" "$BASE/bff/orders" > "$2.status" 2>/dev/null || echo 000 > "$2.status" ) &
-}
 race "$OTHER_JAR" "$WORK/race-a"
 race "$THIRD_JAR" "$WORK/race-b"
 wait

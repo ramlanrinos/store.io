@@ -22,10 +22,13 @@ class OrderWriter {
         this.orders = orders;
     }
 
-    /** Step 1 of checkout: the order exists as PENDING, so it has the id that the stock reservation needs. */
+    /**
+     * Step 1 of checkout: the order exists as PENDING, so it has the id that the stock reservation needs. The unique
+     * (customer, key) constraint refuses a second order for the same key: that is a DataIntegrityViolationException.
+     */
     @Transactional
-    Order createPending(UUID customerId, ShippingAddress address) {
-        return orders.save(Order.pending(customerId, address));
+    Order createPending(UUID customerId, ShippingAddress address, String idempotencyKey, String requestHash) {
+        return orders.save(Order.pending(customerId, address, idempotencyKey, requestHash));
     }
 
     /** Stores the snapshot lines and the total and sets PENDING_PAYMENT, all in one transaction. */

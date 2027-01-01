@@ -449,6 +449,182 @@ class OrderApiIntegrationTest {
         assertThat(CATALOG.stockOf(1)).isEqualTo(20);
     }
 
+    // ---- idempotent checkout (#110) ----
+
+    private static final String OTHER_ADDRESS = """
+            {"shipping":{"name":"Kamal Silva","line1":"5 Temple Road","city":"Kandy","phone":"0712345678"}}""";
+
+    private ResultActions checkoutWithKey(String key, String json, String bearer) throws Exception {
+        return mockMvc.perform(post(ORDERS).header(HttpHeaders.AUTHORIZATION, bearer).header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    /** Reservations in Catalog for this customer's orders only (the fake is shared, so a global count could be off). */
+    private int reservationsOf(UUID owner) {
+        List<Long> ids = jdbc.queryForList("SELECT id FROM orders WHERE customer_id = ?", Long.class, owner.toString());
+        return (int) ids.stream().filter(CATALOG::hasReservation).count();
+    }
+
+    private int orderCount(UUID owner) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE customer_id = ?", Integer.class, owner.toString());
+    }
+
+    @Test
+    void theSameKeyTwiceCreatesOneOrderAndOneReservation() throws Exception {
+        CART.put(customer, 1, 2);
+        String key = UUID.randomUUID().toString();
+
+        String first = checkoutWithKey(key, ADDRESS, token).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        CART.resetCounter();
+        CATALOG.resetCounter();
+        String second = checkoutWithKey(key, ADDRESS, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(second).isEqualTo(first); // the first order, unchanged
+        assertThat(CART.requests()).isZero(); // a replay does not even read the cart
+        assertThat(CATALOG.requests()).isZero(); // and does not touch Catalog
+        assertThat(orderCount(customer)).isEqualTo(1);
+        assertThat(reservationsOf(customer)).isEqualTo(1); // reserved once
+    }
+
+    @Test
+    void aReplayStillWorksAfterTheCartWasEmptied() throws Exception {
+        CART.put(customer, 1, 2);
+        String key = UUID.randomUUID().toString();
+        long id = idOf(checkoutWithKey(key, ADDRESS, token).andExpect(status().isCreated()));
+
+        // The cart is empty now (checkout cleared it): a replay must not answer "cart is empty".
+        checkoutWithKey(key, ADDRESS, token).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
+        // A new key with the empty cart is still refused.
+        checkoutWithKey(UUID.randomUUID().toString(), ADDRESS, token).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void tenRequestsWithTheSameKeyAtTheSameMomentCreateExactlyOneOrder() throws Exception {
+        CART.put(customer, 1, 2);
+        String key = UUID.randomUUID().toString();
+
+        List<Integer> statuses = runAtOnce(10, () -> checkoutWithKey(key, ADDRESS, token));
+
+        assertThat(statuses.stream().filter(s -> s == 201)).hasSize(1);
+        // The others are replays (200) or were told to retry (409 checkout in progress). Never a 400, 422 or 5xx.
+        assertThat(statuses).allMatch(s -> s == 201 || s == 200 || s == 409);
+        assertThat(orderCount(customer)).isEqualTo(1);
+        assertThat(reservationsOf(customer)).isEqualTo(1);
+        // And a retry afterwards gets the order.
+        checkoutWithKey(key, ADDRESS, token).andExpect(status().isOk());
+    }
+
+    @Test
+    void theSameKeyWithAnotherAddressIs422AndCreatesNothing() throws Exception {
+        CART.put(customer, 1, 2);
+        String key = UUID.randomUUID().toString();
+        checkoutWithKey(key, ADDRESS, token).andExpect(status().isCreated());
+
+        checkoutWithKey(key, OTHER_ADDRESS, token).andExpect(status().isUnprocessableEntity())
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.title").value("Idempotency key reused"));
+
+        assertThat(orderCount(customer)).isEqualTo(1);
+        assertThat(reservationsOf(customer)).isEqualTo(1);
+    }
+
+    @Test
+    void aMissingOrMalformedKeyIs400AndCallsNoService() throws Exception {
+        CART.put(customer, 1, 1);
+        mockMvc.perform(post(ORDERS).header(HttpHeaders.AUTHORIZATION, token)
+                .contentType(MediaType.APPLICATION_JSON).content(ADDRESS))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.title").value("Missing header"));
+        for (String bad : List.of("short", "has spaces in it", "x".repeat(65), "bad/key/with/slashes", "ünïcode-key-123")) {
+            checkoutWithKey(bad, ADDRESS, token).andExpect(status().isBadRequest());
+        }
+        assertThat(orderCount(customer)).isZero();
+        checkoutWithKey("a".repeat(64), ADDRESS, token).andExpect(status().isCreated()); // 64 is allowed
+    }
+
+    @Test
+    void keysBelongToTheCustomerSoAnotherCustomerCanUseTheSameKey() throws Exception {
+        UUID other = UUID.randomUUID();
+        String otherToken = TestTokens.bearer("CUSTOMER", other);
+        CART.put(customer, 1, 1);
+        CART.put(other, 2, 1);
+        String key = UUID.randomUUID().toString();
+
+        long mine = idOf(checkoutWithKey(key, ADDRESS, token).andExpect(status().isCreated()));
+        long theirs = idOf(checkoutWithKey(key, OTHER_ADDRESS, otherToken).andExpect(status().isCreated()));
+
+        assertThat(theirs).isNotEqualTo(mine);
+        // Each one replays only their own order, and never sees the other's.
+        checkoutWithKey(key, ADDRESS, token).andExpect(jsonPath("$.id").value(mine));
+        checkoutWithKey(key, OTHER_ADDRESS, otherToken).andExpect(jsonPath("$.id").value(theirs));
+    }
+
+    @Test
+    void aKeyThatBelongedToAFailedCheckoutIs409AndNeverReservesAgain() throws Exception {
+        CART.put(customer, 3, 5); // only 2 keyboards in stock
+        String key = UUID.randomUUID().toString();
+        checkoutWithKey(key, ADDRESS, token).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Insufficient stock"));
+
+        checkoutWithKey(key, ADDRESS, token).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Checkout already failed"));
+
+        assertThat(orderCount(customer)).isEqualTo(1); // the cancelled one
+        assertThat(reservationsOf(customer)).isZero();
+        // A new key is a new attempt.
+        CART.put(customer, 3, 1);
+        checkoutWithKey(UUID.randomUUID().toString(), ADDRESS, token).andExpect(status().isCreated());
+    }
+
+    @Test
+    void anOrderTheCustomerCancelledLaterIsStillReturnedForItsKey() throws Exception {
+        CART.put(customer, 1, 1);
+        String key = UUID.randomUUID().toString();
+        long id = idOf(checkoutWithKey(key, ADDRESS, token).andExpect(status().isCreated()));
+        cancel(id, token).andExpect(status().isOk());
+
+        checkoutWithKey(key, ADDRESS, token).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+    }
+
+    @Test
+    void aCheckoutThatIsStillRunningAnswers409WithTheSameKey() throws Exception {
+        // What a checkout that was cut off midway leaves behind: a PENDING order that owns the key.
+        String key = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO orders (customer_id, status, shipping_name, shipping_line1, shipping_line2, "
+                + "shipping_city, shipping_phone, idempotency_key, request_hash) "
+                + "VALUES (?, 'PENDING', 'Nimal Perera', '12 Galle Road', 'Flat 3', 'Colombo', '0771234567', ?, ?)",
+                customer.toString(), key, sha256("Nimal Perera|12 Galle Road|Flat 3|Colombo|0771234567"));
+        CART.put(customer, 1, 1);
+
+        checkoutWithKey(key, ADDRESS, token).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Checkout in progress"));
+
+        assertThat(orderCount(customer)).isEqualTo(1);
+        assertThat(reservationsOf(customer)).isZero();
+    }
+
+    @Test
+    void ordersFromBeforeM5HaveNoKeyAndManyOfThemCanExist() {
+        insertOrder(customer, "PAID", "10.00");
+        insertOrder(customer, "PAID", "10.00");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE customer_id = ? AND idempotency_key IS NULL",
+                Integer.class, customer.toString())).isEqualTo(2);
+    }
+
+    private static String sha256(String text) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     // ---- helpers ----
 
     @FunctionalInterface
@@ -483,6 +659,7 @@ class OrderApiIntegrationTest {
 
     private ResultActions checkout(String json) throws Exception {
         return mockMvc.perform(post(ORDERS).header(HttpHeaders.AUTHORIZATION, token)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
