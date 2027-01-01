@@ -5,6 +5,10 @@ customer. It is the only place where the React app, Nginx, the BFF, the services
 browser. (`scripts/smoke-test.sh` does the same with `curl`, without a browser.)
 
 ## What it covers
+`tests/payment.spec.ts` (M5), two tests, each with its own customer and ending with a refund: a declined payment is shown
+("1 declined so far"), a second try with Success pays the same order; and a paid order is refunded and then offers no
+refund or cancel button. The Success outcome and the refund are also part of the purchase test below.
+
 `tests/purchase.spec.ts`, one test: a new customer registers and logs in, searches the catalog, opens a product, adds 2 to the
 cart, sees the cart total, checks out with a delivery address, sees the confirmation (the same total, the cart empty again),
 finds the order in "My orders", opens it, and cancels it. The page totals are compared with each other, never calculated by the
