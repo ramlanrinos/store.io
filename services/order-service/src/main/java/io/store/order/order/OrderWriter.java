@@ -50,10 +50,22 @@ class OrderWriter {
         return orders.cancelUnpaid(orderId) == 1;
     }
 
-    /** PAID to REFUNDED. False if the order was not PAID any more. */
+    /** PAID or PROCESSING to REFUNDED. False if the order was in neither state any more (for example shipped). */
     boolean markRefunded(long orderId) {
         OrderStatus.PAID.requireMoveTo(OrderStatus.REFUNDED);
-        return orders.transition(orderId, OrderStatus.PAID, OrderStatus.REFUNDED) == 1;
+        OrderStatus.PROCESSING.requireMoveTo(OrderStatus.REFUNDED);
+        return orders.markRefunded(orderId) == 1;
+    }
+
+    /** A refund starts (ADR-0010). True if this call made the claim; false if it was made before or is not allowed. */
+    boolean claimRefund(long orderId) {
+        return orders.claimRefund(orderId) == 1;
+    }
+
+    /** An admin moves an order forward. False if it is not in {@code from} any more or a refund is in progress. */
+    boolean advance(long orderId, OrderStatus from, OrderStatus to) {
+        from.requireMoveTo(to);
+        return orders.advance(orderId, from, to) == 1;
     }
 
     /** PENDING_PAYMENT to PAID. False if the order was not waiting for payment any more. */

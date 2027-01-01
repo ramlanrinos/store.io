@@ -140,7 +140,8 @@ export default function PaymentPage() {
         </div>
       )}
 
-      {(o.status === "CANCELLED" || o.status === "REFUNDED" || o.status === "PENDING") && (
+      {(o.status === "CANCELLED" || o.status === "REFUNDED" || o.status === "PENDING" || o.status === "PROCESSING"
+        || o.status === "SHIPPED" || o.status === "DELIVERED") && (
         <p>
           This order can no longer be paid. <Link to={`/orders/${o.id}`} className="underline">View order</Link>
         </p>

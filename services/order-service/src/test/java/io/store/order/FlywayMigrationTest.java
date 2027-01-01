@@ -44,16 +44,17 @@ class FlywayMigrationTest {
     @Test
     void allMigrationsAreApplied() {
         Integer applied = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('1', '2', '3', '4', '5') AND success = 1",
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('1', '2', '3', '4', '5', '6') AND success = 1",
                 Integer.class);
-        assertThat(applied).isEqualTo(5);
+        assertThat(applied).isEqualTo(6);
     }
 
     @Test
     void databaseRejectsAnUnknownStatus() {
-        assertThatThrownBy(() -> insertOrder("SHIPPED", "10.00")).isInstanceOf(DataAccessException.class)
+        assertThatThrownBy(() -> insertOrder("PACKING", "10.00")).isInstanceOf(DataAccessException.class)
                 .hasMessageContaining("ck_orders_status");
-        for (String status : new String[] {"PENDING", "PENDING_PAYMENT", "PAID", "FAILED", "CANCELLED", "REFUNDED"}) {
+        for (String status : new String[] {"PENDING", "PENDING_PAYMENT", "PAID", "PROCESSING", "SHIPPED", "DELIVERED",
+                "FAILED", "CANCELLED", "REFUNDED"}) {
             insertOrder(status, "10.00");
         }
         // CONFIRMED is retired (ADR-0009): the migration turned old rows into PAID and the table refuses new ones.
@@ -148,5 +149,12 @@ class FlywayMigrationTest {
     private void insertItem(long orderId, long productId, String price, int quantity) {
         jdbc.update("INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity) "
                 + "VALUES (?, ?, 'P', ?, ?)", orderId, productId, price, quantity);
+    }
+
+    @Test
+    void refundClaimedStartsFalseAndExistingOrdersKeepTheirStatus() {
+        insertOrder("PAID", "10.00");
+        Integer claimed = jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE refund_claimed = TRUE", Integer.class);
+        assertThat(claimed).isZero();
     }
 }

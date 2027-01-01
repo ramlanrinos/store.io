@@ -12,8 +12,10 @@ import java.util.Set;
  * <pre>
  * PENDING -> PENDING_PAYMENT | CANCELLED           (checkout: stock reserved, or checkout failed)
  * PENDING_PAYMENT -> PAID | FAILED | CANCELLED     (paid, out of attempts, customer cancelled)
- * PAID -> REFUNDED                                 (customer cancelled a paid order)
- * FAILED, CANCELLED, REFUNDED: final
+ * PAID -> PROCESSING | REFUNDED                    (admin starts work, or the order is refunded)
+ * PROCESSING -> SHIPPED | REFUNDED                 (admin ships, or the order is refunded)
+ * SHIPPED -> DELIVERED                             (admin marks it delivered; no refund after shipping, ADR-0010)
+ * DELIVERED, FAILED, CANCELLED, REFUNDED: final
  * </pre>
  */
 public enum OrderStatus {
@@ -22,6 +24,10 @@ public enum OrderStatus {
     /** Stock is reserved, nothing is paid. The customer can pay. */
     PENDING_PAYMENT,
     PAID,
+    /** M6: an admin has started to pack the order. */
+    PROCESSING,
+    SHIPPED,
+    DELIVERED,
     FAILED,
     CANCELLED,
     REFUNDED;
@@ -31,7 +37,10 @@ public enum OrderStatus {
     static {
         ALLOWED.put(PENDING, EnumSet.of(PENDING_PAYMENT, CANCELLED));
         ALLOWED.put(PENDING_PAYMENT, EnumSet.of(PAID, FAILED, CANCELLED));
-        ALLOWED.put(PAID, EnumSet.of(REFUNDED));
+        ALLOWED.put(PAID, EnumSet.of(PROCESSING, REFUNDED));
+        ALLOWED.put(PROCESSING, EnumSet.of(SHIPPED, REFUNDED));
+        ALLOWED.put(SHIPPED, EnumSet.of(DELIVERED));
+        ALLOWED.put(DELIVERED, EnumSet.noneOf(OrderStatus.class));
         ALLOWED.put(FAILED, EnumSet.noneOf(OrderStatus.class));
         ALLOWED.put(CANCELLED, EnumSet.noneOf(OrderStatus.class));
         ALLOWED.put(REFUNDED, EnumSet.noneOf(OrderStatus.class));

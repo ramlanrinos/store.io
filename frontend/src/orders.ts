@@ -5,7 +5,16 @@ import type { Page } from "./catalog";
 // the status, the prices paid, line totals and the total are all computed by the backend. The checks in
 // validateShipping are a convenience for fast feedback; the backend stays the authority.
 
-export type OrderStatus = "PENDING" | "PENDING_PAYMENT" | "PAID" | "FAILED" | "CANCELLED" | "REFUNDED";
+export type OrderStatus =
+  | "PENDING"
+  | "PENDING_PAYMENT"
+  | "PAID"
+  | "PROCESSING"
+  | "SHIPPED"
+  | "DELIVERED"
+  | "FAILED"
+  | "CANCELLED"
+  | "REFUNDED";
 
 export interface Shipping {
   name: string;

@@ -24,6 +24,8 @@ abstract class StubServer {
     private final HttpServer server;
     private volatile int failWith;
     private volatile long delayMillis;
+    /** Changes whenever {@link #delay} is called. A slow request that wakes up under a newer value is dropped. */
+    private final AtomicInteger delayEpoch = new AtomicInteger();
     private final AtomicInteger requests = new AtomicInteger();
 
     protected StubServer(String contextPath) {
@@ -46,9 +48,14 @@ abstract class StubServer {
         this.failWith = status;
     }
 
-    /** Wait this long before answering (0 = answer at once). */
+    /**
+     * Wait this long before answering (0 = answer at once). Requests that are still waiting when this is called
+     * again (a test's reset does it) are dropped when they wake up: their caller gave up long ago, and answering
+     * them late would change the state of the next test (for example a reservation made four seconds too late).
+     */
     public void delay(long millis) {
         this.delayMillis = millis;
+        delayEpoch.incrementAndGet();
     }
 
     /** How many requests arrived since the last {@link #resetCounter()}. */
@@ -70,7 +77,12 @@ abstract class StubServer {
         requests.incrementAndGet();
         try {
             if (delayMillis > 0) {
+                int epoch = delayEpoch.get();
                 Thread.sleep(delayMillis);
+                if (delayEpoch.get() != epoch) {
+                    exchange.close(); // the test moved on: do not act on this request any more
+                    return;
+                }
             }
             if (failWith != 0) {
                 reply(exchange, failWith, "{\"title\":\"boom\"}");

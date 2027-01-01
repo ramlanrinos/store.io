@@ -45,6 +45,7 @@ public class SecurityConfig {
                         // controller, before the body is even parsed.
                         .requestMatchers(HttpMethod.POST, "/api/v1/internal/payment-events").permitAll()
                         .requestMatchers("/api/v1/orders", "/api/v1/orders/**").hasRole("CUSTOMER")
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))

@@ -23,6 +23,11 @@ feature has to be built from what the owning service can answer by itself, and t
    - An admin can refund a `PAID` or `PROCESSING` order with the M5 refund flow (Payment refunds first, then the stock
      goes back). The customer's own cancel and refund keep working for the same two states.
    - A `SHIPPED` or `DELIVERED` order can no longer be cancelled or refunded (returns are out of scope).
+   - **Refund claim.** A refund calls Payment first and changes the status afterwards, so an admin could ship the order
+     in between. To prevent that, a refund first sets `refund_claimed` on the order in one conditional update, and
+     every fulfilment move refuses an order that has the flag (409). If the refund call fails, the flag stays: the
+     money state is unknown, so the order must not ship until a retry finishes the refund. This was added while
+     building the fulfilment states (#128).
 3. **Account status.** Users get `status`, `ACTIVE` or `LOCKED`, separate from role.
    - A locked user cannot log in or refresh a token, and locking revokes their refresh tokens.
    - An access token that was already issued stays valid until it expires (short-lived, see ADR-0005). This is a known
@@ -43,6 +48,8 @@ feature has to be built from what the owning service can answer by itself, and t
   belongs in services.
 - **More states (packing, returned):** more UI and rules, for a demo shop with no warehouse or returns. They can be added
   later.
+- **A `REFUNDING` status instead of the flag, or a database lock held during the Payment call:** a new status must
+  be handled by every screen and by the transition table, and a lock would stay open during a network call.
 - **Refund allowed after shipping:** a shipped order needs a return flow, which is out of scope.
 - **Deleting accounts instead of locking:** deleting loses the order history and the audit trail. Locking is reversible.
 - **A token blocklist so locking works at once:** every service would have to check it on every call. The cost is not
