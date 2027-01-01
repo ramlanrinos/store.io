@@ -102,4 +102,12 @@ public class GlobalExceptionHandler {
         problem.setTitle("Reservation conflict");
         return problem;
     }
+
+    @ExceptionHandler(CurrentAdmin.InvalidSubjectException.class)
+    public ProblemDetail handleInvalidSubject(CurrentAdmin.InvalidSubjectException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED,
+                "A valid access token is required.");
+        problem.setTitle("Unauthorized");
+        return problem;
+    }
 }

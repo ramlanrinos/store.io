@@ -37,4 +37,18 @@ class FlywayMigrationTest {
                 Integer.class);
         assertThat(applied).isEqualTo(1);
     }
+
+    @Test
+    void theAuditLogTableExistsWithItsIndexes() {
+        Integer applied = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '5' AND success = 1", Integer.class);
+        Integer columns = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM information_schema.columns "
+                + "WHERE table_schema = DATABASE() AND table_name = 'audit_log'", Integer.class);
+        Integer indexes = jdbcTemplate.queryForObject("SELECT COUNT(DISTINCT index_name) FROM "
+                + "information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'audit_log' "
+                + "AND index_name LIKE 'ix_audit_log_%'", Integer.class);
+        assertThat(applied).isEqualTo(1);
+        assertThat(columns).isEqualTo(7);
+        assertThat(indexes).isEqualTo(3);
+    }
 }

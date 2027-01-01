@@ -1,7 +1,11 @@
 package io.store.catalog.product;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -10,6 +14,8 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import io.store.catalog.audit.AuditAction;
+import io.store.catalog.audit.AuditLog;
 import io.store.catalog.category.Category;
 import io.store.catalog.category.CategoryNotFoundException;
 import io.store.catalog.category.CategoryRepository;
@@ -18,6 +24,8 @@ import io.store.catalog.category.CategoryRepository;
 public class ProductService {
 
     public static final int MAX_PAGE_SIZE = 50;
+    public static final int MAX_LOW_STOCK_THRESHOLD = 1000;
+    private static final String TARGET = "PRODUCT";
 
     /** The only fields a client may sort by. The client's word is mapped here, never passed to the database. */
     private static final Map<String, String> SORT_FIELDS = Map.of(
@@ -27,10 +35,12 @@ public class ProductService {
 
     private final ProductRepository products;
     private final CategoryRepository categories;
+    private final AuditLog audit;
 
-    public ProductService(ProductRepository products, CategoryRepository categories) {
+    public ProductService(ProductRepository products, CategoryRepository categories, AuditLog audit) {
         this.products = products;
         this.categories = categories;
+        this.audit = audit;
     }
 
     /** The public list: active products only. */
@@ -87,38 +97,92 @@ public class ProductService {
         return products.findWithCategoryById(id).orElseThrow(() -> new ProductNotFoundException(id));
     }
 
+    /** Creates a product and logs it in the same transaction (ADR-0010). */
     @Transactional
-    public Product create(ProductCommand command) {
+    public Product create(UUID adminId, ProductCommand command) {
         Category category = findCategory(command.categoryId());
         Product product = Product.create(category, command.name().trim(), command.description().trim(),
                 command.price(), command.stockQuantity(), blankToNull(command.imageUrl()),
                 command.active() == null || command.active());
-        return products.save(product);
+        Product saved = products.save(product);
+        audit.record(adminId, AuditAction.PRODUCT_CREATED, TARGET, String.valueOf(saved.getId()),
+                "name: " + saved.getName() + "; price: " + saved.getPrice() + "; stock: " + saved.getStockQuantity()
+                        + "; active: " + saved.isActive());
+        return saved;
     }
 
-    /** Replaces every editable field. An omitted {@code active} keeps the current value. */
+    /**
+     * Replaces every editable field. An omitted {@code active} keeps the current value. Logged as one
+     * PRODUCT_UPDATED, but only if something really changed; the details name what changed.
+     */
     @Transactional
-    public Product update(Long id, ProductCommand command) {
+    public Product update(UUID adminId, Long id, ProductCommand command) {
         Product product = getForAdmin(id);
-        product.apply(findCategory(command.categoryId()), command.name().trim(), command.description().trim(),
-                command.price(), command.stockQuantity(), blankToNull(command.imageUrl()));
-        if (command.active() != null) {
+        Category category = findCategory(command.categoryId());
+        List<String> changes = new ArrayList<>();
+        String name = command.name().trim();
+        String description = command.description().trim();
+        String imageUrl = blankToNull(command.imageUrl());
+        if (!product.getName().equals(name)) {
+            changes.add("name changed");
+        }
+        if (!product.getDescription().equals(description)) {
+            changes.add("description changed");
+        }
+        if (!product.getCategory().getId().equals(category.getId())) {
+            changes.add("category: " + product.getCategory().getId() + " -> " + category.getId());
+        }
+        if (product.getPrice().compareTo(command.price()) != 0) {
+            changes.add("price: " + product.getPrice() + " -> " + command.price());
+        }
+        if (product.getStockQuantity() != command.stockQuantity()) {
+            changes.add("stock: " + product.getStockQuantity() + " -> " + command.stockQuantity());
+        }
+        if (!Objects.equals(product.getImageUrl(), imageUrl)) {
+            changes.add("image changed");
+        }
+        product.apply(category, name, description, command.price(), command.stockQuantity(), imageUrl);
+        if (command.active() != null && command.active() != product.isActive()) {
+            changes.add("active: " + product.isActive() + " -> " + command.active());
             product.setActive(command.active());
+        }
+        if (!changes.isEmpty()) {
+            audit.record(adminId, AuditAction.PRODUCT_UPDATED, TARGET, String.valueOf(id), String.join("; ", changes));
         }
         return product;
     }
 
-    /** Soft delete: the row stays so later orders can still refer to it. Deleting twice is not an error. */
+    /** Soft delete: the row stays so later orders can still refer to it. Deleting twice is not an error and not logged. */
     @Transactional
-    public void deactivate(Long id) {
-        getForAdmin(id).setActive(false);
+    public void deactivate(UUID adminId, Long id) {
+        Product product = getForAdmin(id);
+        if (product.isActive()) {
+            product.setActive(false);
+            audit.record(adminId, AuditAction.PRODUCT_DELETED, TARGET, String.valueOf(id), "active: true -> false");
+        }
     }
 
     @Transactional
-    public Product restore(Long id) {
+    public Product restore(UUID adminId, Long id) {
         Product product = getForAdmin(id);
-        product.setActive(true);
+        if (!product.isActive()) {
+            product.setActive(true);
+            audit.record(adminId, AuditAction.PRODUCT_RESTORED, TARGET, String.valueOf(id), "active: false -> true");
+        }
         return product;
+    }
+
+    /**
+     * Active products with at most {@code threshold} in stock, lowest first (ties by id). The threshold is capped
+     * at {@link #MAX_LOW_STOCK_THRESHOLD} and the page size at {@link #MAX_PAGE_SIZE}, like the other lists.
+     */
+    @Transactional(readOnly = true)
+    public Page<Product> lowStock(int threshold, int page, int size) {
+        int cappedThreshold = Math.min(threshold, MAX_LOW_STOCK_THRESHOLD);
+        int cappedSize = Math.min(size, MAX_PAGE_SIZE);
+        Sort sort = Sort.by(Sort.Direction.ASC, "stockQuantity").and(Sort.by(Sort.Direction.ASC, "id"));
+        return products.findByActiveTrueAndStockQuantityLessThanEqual(cappedThreshold,
+                PageRequest.of(page, cappedSize, sort));
     }
 
     private Category findCategory(Long id) {

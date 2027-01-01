@@ -98,7 +98,7 @@ class OpenApiIntegrationTest {
         paths.properties().forEach(e -> e.getValue().propertyNames()
                 .forEach(method -> documented.add(method + " " + e.getKey())));
 
-        assertThat(expected).hasSize(11);
+        assertThat(expected).hasSize(13);
         assertThat(documented).containsAll(expected);
     }
 
@@ -120,7 +120,7 @@ class OpenApiIntegrationTest {
             }
         }));
 
-        assertThat(bearer).hasSize(6).allMatch(n -> n.contains("/api/v1/admin/"));
+        assertThat(bearer).hasSize(8).allMatch(n -> n.contains("/api/v1/admin/"));
         assertThat(internalKey).hasSize(2).allMatch(n -> n.contains("/api/v1/internal/"));
         assertThat(open).hasSize(3).noneMatch(n -> n.contains("/admin/") || n.contains("/internal/"));
     }
