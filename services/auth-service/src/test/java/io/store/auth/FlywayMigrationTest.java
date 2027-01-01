@@ -76,4 +76,13 @@ class FlywayMigrationTest {
                 .hasMessageContaining("ck_users_status");
         jdbcTemplate.update("DELETE FROM users WHERE email = 'status-check@example.com'");
     }
+
+    @Test
+    void auditLogMigrationIsApplied() {
+        Integer applied = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '5' AND success = 1",
+                Integer.class);
+        assertThat(applied).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class)).isZero();
+    }
 }

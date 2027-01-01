@@ -69,7 +69,7 @@ public class AdminUserController {
     @ApiResponse(responseCode = "403", description = "Caller is not an admin", content = @Content(mediaType = "application/problem+json"))
     @ApiResponse(responseCode = "404", description = "No such user", content = @Content(mediaType = "application/problem+json"))
     @PostMapping("/{id}/unlock")
-    public AdminUserResponse unlock(@PathVariable UUID id) {
-        return AdminUserResponse.from(admin.unlock(id));
+    public AdminUserResponse unlock(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return AdminUserResponse.from(admin.unlock(UUID.fromString(jwt.getSubject()), id));
     }
 }
