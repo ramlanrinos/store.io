@@ -71,6 +71,9 @@ public class RefreshTokenService {
             throw new InvalidRefreshTokenException();
         }
         User user = users.findById(stored.getUserId()).orElseThrow(InvalidRefreshTokenException::new);
+        if (user.isLocked()) {
+            throw new InvalidRefreshTokenException();
+        }
         return issueFor(user);
     }
 

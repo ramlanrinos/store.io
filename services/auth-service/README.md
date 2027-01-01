@@ -11,11 +11,14 @@ Registration, login, JWTs and roles (real features arrive in M2).
 |---|---|---|
 | GET | `/health` | `{"service":"auth-service","status":"UP"}` |
 | POST | `/api/v1/auth/register` | `201 {"id","email","role":"CUSTOMER"}` |
-| POST | `/api/v1/auth/login` | `200 {"accessToken","tokenType":"Bearer","expiresIn":900,"refreshToken"}` |
+| POST | `/api/v1/auth/login` | `200 {"accessToken","tokenType":"Bearer","expiresIn":900,"refreshToken"}`, `401` wrong email or password, `403` correct password but the account is locked |
 | POST | `/api/v1/auth/refresh` | `200` same body as login, `401` if the token is invalid |
 | POST | `/api/v1/auth/logout` | `204` (always, even for an unknown token) |
 | GET | `/api/v1/auth/me` | `200 {"id","role"}`, any signed-in user (`Authorization: Bearer <access token>`) |
-| GET | `/api/v1/admin/ping` | `200 {"status":"ok"}`, **ADMIN only** (a guard check, replaced by real admin APIs later) |
+| GET | `/api/v1/admin/ping` | `200 {"status":"ok"}`, **ADMIN only** (a guard check) |
+| GET | `/api/v1/admin/users` | **ADMIN only.** `200` a page of `{"id","email","role","status","createdAt"}`, newest first. Query: `role`, `status`, `page` (from 0), `size` (default 20, max 100) |
+| POST | `/api/v1/admin/users/{id}/lock` | **ADMIN only.** `200` the user with `status` `LOCKED`. `404` unknown id, `409` own account or another admin |
+| POST | `/api/v1/admin/users/{id}/unlock` | **ADMIN only.** `200` the user with `status` `ACTIVE`. `404` unknown id |
 
 ### Register
 ```bash
@@ -42,6 +45,18 @@ curl -s -X POST http://localhost:8080/api/v1/auth/login \
 - Wrong email and wrong password give the **same** `401` message. For an unknown email the service still runs a
   BCrypt check, so the response time does not reveal whether an email is registered.
 - `iss` is not a URL: read it with `getClaimAsString("iss")`, because `Jwt.getIssuer()` expects a URL.
+
+### Locked accounts (M6, ADR-0010)
+- Every user has a `status`: `ACTIVE` or `LOCKED`. Existing users became `ACTIVE` with migration V4.
+- A locked user cannot log in and cannot refresh. Locking also revokes all of their refresh tokens, in the same
+  transaction as the status change. Locking or unlocking twice changes nothing.
+- Login checks the password **first**. Only a correct password on a locked account gives `403 "Account locked"`, so
+  nobody can find out which emails are locked without knowing the password. A wrong password still gives the usual `401`.
+- An admin cannot lock themselves or another admin (`409`), so the shop cannot lock out its last admin. The admin's id
+  is read from the verified token, never from the request.
+- **Known limit:** an access token issued before the lock keeps working until it expires (15 minutes at most).
+  Checking a blocklist on every call is not worth it for this project. A test pins this behaviour.
+- The audit log of lock and unlock comes in the next task (#127).
 
 ### Refresh and logout
 ```bash
@@ -124,6 +139,8 @@ If `.env` already has `JWT_*=change-me` lines from `.env.example`, delete those 
 `CUSTOMER` or `ADMIN`, `created_at`). One user has one role, so a column is used instead of a roles table.
 `V3__refresh_tokens.sql` creates `refresh_tokens` (UUID id, `user_id` foreign key with `ON DELETE CASCADE`, unique
 `token_hash` CHAR(64), `expires_at`, `created_at`, nullable `revoked_at`).
+`V4__user_status.sql` adds `users.status` (`ACTIVE` or `LOCKED`, default `ACTIVE`, CHECK constraint) and an index on
+`created_at` for the newest-first admin list.
 
 ## Configuration (environment variables)
 | Variable | Meaning | Default |

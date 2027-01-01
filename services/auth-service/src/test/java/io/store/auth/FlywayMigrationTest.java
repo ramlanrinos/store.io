@@ -53,4 +53,27 @@ class FlywayMigrationTest {
                 Integer.class);
         assertThat(applied).isEqualTo(1);
     }
+
+    @Test
+    void userStatusMigrationIsApplied() {
+        Integer applied = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '4' AND success = 1",
+                Integer.class);
+        assertThat(applied).isEqualTo(1);
+    }
+
+    @Test
+    void aUserInsertedWithoutAStatusIsActiveAndABadStatusIsRejected() {
+        jdbcTemplate.update("DELETE FROM users WHERE email = 'status-check@example.com'");
+        jdbcTemplate.update("INSERT INTO users (id, email, password_hash, role, created_at) "
+                + "VALUES (UUID(), 'status-check@example.com', 'hash', 'CUSTOMER', NOW(6))");
+        String status = jdbcTemplate.queryForObject(
+                "SELECT status FROM users WHERE email = 'status-check@example.com'", String.class);
+        assertThat(status).isEqualTo("ACTIVE");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbcTemplate.update(
+                "UPDATE users SET status = 'BANNED' WHERE email = 'status-check@example.com'"))
+                .hasMessageContaining("ck_users_status");
+        jdbcTemplate.update("DELETE FROM users WHERE email = 'status-check@example.com'");
+    }
 }

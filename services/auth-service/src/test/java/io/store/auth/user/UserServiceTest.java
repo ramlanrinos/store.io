@@ -79,6 +79,26 @@ class UserServiceTest {
     }
 
     @Test
+    void aLockedAccountWithTheRightPasswordIsRefusedAsLocked() {
+        User stored = new User("alice@example.com", encoder.encode("secret123"), Role.CUSTOMER);
+        stored.setStatus(AccountStatus.LOCKED);
+        when(users.findByEmail("alice@example.com")).thenReturn(Optional.of(stored));
+
+        assertThatThrownBy(() -> service.authenticate("alice@example.com", "secret123"))
+                .isInstanceOf(AccountLockedException.class);
+    }
+
+    @Test
+    void aLockedAccountWithAWrongPasswordLooksLikeAnyWrongPassword() {
+        User stored = new User("alice@example.com", encoder.encode("secret123"), Role.CUSTOMER);
+        stored.setStatus(AccountStatus.LOCKED);
+        when(users.findByEmail("alice@example.com")).thenReturn(Optional.of(stored));
+
+        assertThatThrownBy(() -> service.authenticate("alice@example.com", "wrong-pass1"))
+                .isInstanceOf(InvalidCredentialsException.class);
+    }
+
+    @Test
     void unknownEmailStillRunsAPasswordCheckSoTimingDoesNotLeak() {
         when(users.findByEmail("nobody@example.com")).thenReturn(Optional.empty());
 
