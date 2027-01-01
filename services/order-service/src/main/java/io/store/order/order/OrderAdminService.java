@@ -8,6 +8,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import io.store.order.audit.AuditAction;
+
 /**
  * What an admin may do with orders (ADR-0010): list and open any order, and move a paid order through fulfilment
  * (PAID to PROCESSING to SHIPPED to DELIVERED). Each move is one conditional update: the order must be in the
@@ -21,10 +23,12 @@ public class OrderAdminService {
 
     private final OrderRepository orders;
     private final OrderWriter writer;
+    private final OrderService orderService;
 
-    public OrderAdminService(OrderRepository orders, OrderWriter writer) {
+    public OrderAdminService(OrderRepository orders, OrderWriter writer, OrderService orderService) {
         this.orders = orders;
         this.writer = writer;
+        this.orderService = orderService;
     }
 
     /** Newest first. A null status or customer means "any". The page size is capped. */
@@ -42,29 +46,40 @@ public class OrderAdminService {
     }
 
     /** PAID to PROCESSING. */
-    public AdminOrderView process(long orderId) {
-        return move(orderId, OrderStatus.PAID, OrderStatus.PROCESSING);
+    public AdminOrderView process(UUID adminId, long orderId) {
+        return move(adminId, orderId, OrderStatus.PAID, OrderStatus.PROCESSING, AuditAction.ORDER_PROCESSED);
     }
 
     /** PROCESSING to SHIPPED. */
-    public AdminOrderView ship(long orderId) {
-        return move(orderId, OrderStatus.PROCESSING, OrderStatus.SHIPPED);
+    public AdminOrderView ship(UUID adminId, long orderId) {
+        return move(adminId, orderId, OrderStatus.PROCESSING, OrderStatus.SHIPPED, AuditAction.ORDER_SHIPPED);
     }
 
     /** SHIPPED to DELIVERED. */
-    public AdminOrderView deliver(long orderId) {
-        return move(orderId, OrderStatus.SHIPPED, OrderStatus.DELIVERED);
+    public AdminOrderView deliver(UUID adminId, long orderId) {
+        return move(adminId, orderId, OrderStatus.SHIPPED, OrderStatus.DELIVERED, AuditAction.ORDER_DELIVERED);
     }
 
-    private AdminOrderView move(long orderId, OrderStatus from, OrderStatus to) {
+    private AdminOrderView move(UUID adminId, long orderId, OrderStatus from, OrderStatus to, AuditAction action) {
         if (!orders.existsById(orderId)) {
             throw new OrderNotFoundException(orderId);
         }
-        if (!writer.advance(orderId, from, to)) {
+        if (!writer.advance(orderId, from, to, adminId, action)) {
             Order now = orders.findById(orderId).orElseThrow(() -> new OrderNotFoundException(orderId));
             throw new OrderNotAdvanceableException(orderId, now.getStatus(), to,
                     now.getStatus() == from && now.isRefundClaimed());
         }
+        return get(orderId);
+    }
+
+    /**
+     * Refunds a PAID or PROCESSING order (ADR-0010): the same claim, Payment refund, stock release and REFUNDED as the
+     * customer's cancel, plus an audit entry saved with the status change. A second call, or a shipped or delivered
+     * order, is a 409; if Payment or Catalog is down it is a 503 and the order stays claimed, so a retry finishes it.
+     */
+    public AdminOrderView refund(UUID adminId, long orderId) {
+        Order order = orders.findById(orderId).orElseThrow(() -> new OrderNotFoundException(orderId));
+        orderService.refundClaimed(order, adminId);
         return get(orderId);
     }
 }

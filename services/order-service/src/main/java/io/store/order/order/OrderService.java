@@ -233,23 +233,30 @@ public class OrderService {
                 }
                 giveBackQuietly(orderId);
             }
-            case PAID, PROCESSING -> {
-                // Claim first (ADR-0010): from now on an admin cannot ship this order. If a claim exists already, this
-                // is a retry after a failed refund (or a second click): the refund and the release are idempotent.
-                if (!writer.claimRefund(orderId) && !isRefundClaimed(orderId)) {
-                    throw new OrderNotCancellableException(orderId, currentStatus(orderId), false);
-                }
-                if (order.getPaymentId() != null) { // old rows from before M5 were never charged
-                    payments.refund(order.getPaymentId());
-                }
-                stock.release(orderId);
-                if (!writer.markRefunded(orderId)) {
-                    throw new OrderNotCancellableException(orderId, currentStatus(orderId), false);
-                }
-            }
+            case PAID, PROCESSING -> refundClaimed(order, null);
             default -> throw new OrderNotCancellableException(orderId, order.getStatus(), false);
         }
         return get(customerId, orderId);
+    }
+
+    /**
+     * The refund, shared by the customer's cancel and the admin refund (ADR-0010). Claim first: from now on nobody can
+     * ship this order. If a claim exists already, this is a retry after a failed refund (or a second click): the
+     * refund and the release are idempotent. {@code adminId} is null for the customer; an admin's refund is logged.
+     * If any call fails the answer is 503 and the order stays as it was, claimed.
+     */
+    void refundClaimed(Order order, UUID adminId) {
+        long orderId = order.getId();
+        if (!writer.claimRefund(orderId) && !isRefundClaimed(orderId)) {
+            throw new OrderNotCancellableException(orderId, currentStatus(orderId), false);
+        }
+        if (order.getPaymentId() != null) { // old rows from before M5 were never charged
+            payments.refund(order.getPaymentId());
+        }
+        stock.release(orderId);
+        if (!writer.markRefunded(orderId, adminId)) {
+            throw new OrderNotCancellableException(orderId, currentStatus(orderId), false);
+        }
     }
 
     /** True if the order is still refundable (PAID or PROCESSING) and a refund has been claimed already. */
