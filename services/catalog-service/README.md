@@ -25,6 +25,11 @@ Reading the catalog is public. Everything under `/api/v1/admin/**` needs a token
 | PUT | `/api/v1/admin/products/{id}` | replace all editable fields; an omitted `active` keeps the current value | 200, or 404 |
 | DELETE | `/api/v1/admin/products/{id}` | soft delete: sets `active=false`, the row stays; deleting twice is fine | 204, or 404 |
 | POST | `/api/v1/admin/products/{id}/restore` | sets `active=true` again | 200, or 404 |
+| GET | `/api/v1/admin/products/low-stock?threshold=5&page=0&size=20` | **active** products with stock at or below the threshold, lowest stock first (ties by id), paged; same body as the admin list | 200; 400 for a negative or non-numeric threshold |
+| GET | `/api/v1/admin/audit?action=&actor=&page=0&size=20` | the audit log, newest first, filtered by action and by actor id; `size` is 1 to 100 | 200 page of `id`, `actorId`, `action`, `targetType`, `targetId`, `details`, `createdAt`; 400 for a bad filter |
+
+- **Low-stock:** `threshold` defaults to 5 and is capped at 1000 (a higher value is treated as 1000, like `size` is capped at 50). Deleted (inactive) products are never listed. Stock taken by reservations counts, so the list always shows the current stock.
+- **Audit log (`audit_log`, migration V5, ADR-0010).** Every admin create, update, delete and restore writes one entry: `PRODUCT_CREATED`, `PRODUCT_UPDATED`, `PRODUCT_DELETED`, `PRODUCT_RESTORED`, with the product id as target and a short `details` text (for example `price: 4500.00 -> 5250.50; stock: 20 -> 7`; text fields only say "name changed" so the log stays short). The entry is saved in the **same transaction** as the change (`AuditLog.record` is `MANDATORY`: it fails when called without a transaction), so both are saved or neither. Only real changes are logged: a `PUT` with identical values, deleting a deleted product or restoring an active one writes nothing, and neither does a failed request. A `PUT` that flips `active` is one `PRODUCT_UPDATED` with `active: ...` in its details. The actor is the `sub` of the verified token, never a value from the request. Stock taken or given back by orders is not an admin action and is not logged. The log is append-only: the entity is immutable, the repository only saves and searches, and the API only reads (database triggers to enforce it are part of the security review). The fields match the Auth and Order logs so the BFF can merge them by time.
 
 Body of POST and PUT: `categoryId` (must exist), `name` (1 to 160 characters), `description` (1 to 5000), `price` (0 or more, at most 2 decimals, at most 10 digits before the point; LKR), `stockQuantity` (0 or more), optional `imageUrl` (`http` or `https` only, at most 500 characters) and optional `active`. Text is trimmed and a blank `imageUrl` is stored as empty. Invalid input is a `400` problem detail listing the bad fields (never the rejected values); an unknown category is also `400`.
 
@@ -78,6 +83,7 @@ Decisions are in [ADR-0007](../../docs/decisions/ADR-0007-catalog-data-and-api-d
 | `V3__seed_catalog.sql` | demo data: 5 categories and 100 products (20 each), including a few with stock 0. Deterministic (no random values, fixed timestamps). It is a separate file so it can be left out of a production database later |
 
 | `V4__stock_reservations.sql` | `stock_reservations` (order id, product id, quantity): what an order has taken. Primary key (order, product), a foreign key to `products`, and a `CHECK` that the quantity is positive |
+| `V5__audit_log.sql` | the append-only `audit_log` table (actor, action, target, details, time) with indexes on time, action and actor; no foreign key to products |
 
 Indexes on `products`: `(active, category_id, price)` for the main list query, `(active, price)` for the same query without a category, and `(name)` for sorting by name. A test checks with `EXPLAIN` that the category and price list query uses the first one.
 

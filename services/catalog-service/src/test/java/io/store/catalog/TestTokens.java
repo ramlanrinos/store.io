@@ -23,13 +23,18 @@ public final class TestTokens {
 
     /** The value for an Authorization header, for example {@code bearer("ADMIN")}. */
     public static String bearer(String role) {
+        return bearer(role, UUID.randomUUID());
+    }
+
+    /** The same, for a known user id (the token subject, a UUID like the ones Auth issues). */
+    public static String bearer(String role, UUID userId) {
         RSAKey jwk = new RSAKey.Builder((RSAPublicKey) TestJwtKeys.PAIR.getPublic())
                 .privateKey((RSAPrivateKey) TestJwtKeys.PAIR.getPrivate()).build();
         NimbusJwtEncoder encoder = new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(jwk)));
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer("store.io-auth")
-                .subject("1")
+                .subject(userId.toString())
                 .claim("role", role)
                 .issuedAt(now.minusSeconds(1))
                 .expiresAt(now.plusSeconds(300))

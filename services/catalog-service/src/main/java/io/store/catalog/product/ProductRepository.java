@@ -40,4 +40,8 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     /** Admin lookup: active or not. */
     @EntityGraph(attributePaths = "category")
     Optional<Product> findWithCategoryById(Long id);
+
+    /** Active products with at most {@code threshold} in stock, for the admin low-stock list. */
+    @EntityGraph(attributePaths = "category")
+    Page<Product> findByActiveTrueAndStockQuantityLessThanEqual(int threshold, Pageable pageable);
 }
