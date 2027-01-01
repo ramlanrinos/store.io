@@ -19,10 +19,14 @@ export function orderRoutes(orders: OrderClient, requireSession: RequestHandler)
   router.use(requireSession, requireRole("CUSTOMER"));
   router.param("id", requireNumericId);
 
+  // Checkout is idempotent (ADR-0009): the browser's Idempotency-Key travels on untouched, and Order decides what it
+  // means (missing or malformed is a 400 there). It is the only route that passes this header.
   router.post("/", async (req, res) => {
+    const key = req.header("Idempotency-Key"); // a repeated header arrives joined with a comma, which Order refuses
     const reply = await orders.request("POST", "/api/v1/orders", {
       body: req.body,
       accessToken: req.session!.accessToken,
+      idempotencyKey: key,
     });
     relay(res, reply.status, reply.body);
   });

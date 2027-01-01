@@ -313,6 +313,59 @@ describe("order routes", () => {
   });
 });
 
+describe("checkout idempotency key", () => {
+  const address = { shipping: { name: "Nimal Perera", line1: "12 Galle Road", city: "Colombo", phone: "0771234567" } };
+  const post = (app: ReturnType<typeof makeApp>, cookie: string, path: string) =>
+    request(app).post(path).set("Origin", ORIGIN).set("Cookie", cookie);
+
+  it("is passed to Order untouched on checkout, with the token", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    await post(app, cookie, "/bff/orders").set("Idempotency-Key", "0b8f5b52-1d3e-4a49-9d7c-aaaaaaaaaaaa").send(address);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.headers["Idempotency-Key"]).toBe("0b8f5b52-1d3e-4a49-9d7c-aaaaaaaaaaaa");
+    expect(calls[0]!.headers.Authorization).toBe("Bearer access-CUSTOMER");
+    expect(calls[0]!.body).toEqual(address);
+  });
+
+  it("is not invented when the browser sends none (Order answers 400)", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    reply = () => json(400, { title: "Missing header", status: 400 });
+    const res = await post(app, cookie, "/bff/orders").send(address);
+
+    expect(res.status).toBe(400);
+    expect(Object.keys(calls[0]!.headers).map((h) => h.toLowerCase())).not.toContain("idempotency-key");
+  });
+
+  it("passes Order's replay (200), 422 and 409 answers through unchanged", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    for (const [status, title] of [[200, "replay"], [422, "Idempotency key reused"], [409, "Checkout in progress"]] as const) {
+      reply = () => json(status, { id: 5, title, status });
+      const res = await post(app, cookie, "/bff/orders").set("Idempotency-Key", "key-key-key-1").send(address);
+      expect(res.status).toBe(status);
+      expect(res.body.title).toBe(title);
+    }
+  });
+
+  it("is passed on checkout only, never on pay, cancel or the reads", async () => {
+    const app = makeApp();
+    const cookie = await login(app, "c@x.com");
+    const key = "key-key-key-2";
+    await post(app, cookie, "/bff/orders/7/pay").set("Idempotency-Key", key).send({ scenario: "SUCCESS" });
+    await post(app, cookie, "/bff/orders/7/cancel").set("Idempotency-Key", key).send({});
+    await request(app).get("/bff/orders/7").set("Cookie", cookie).set("Idempotency-Key", key);
+    await request(app).get("/bff/payments/5").set("Cookie", cookie).set("Idempotency-Key", key);
+
+    expect(calls).toHaveLength(4);
+    for (const call of calls) {
+      expect(Object.keys(call.headers).map((h) => h.toLowerCase()), `${call.method} ${call.url.pathname}`).not.toContain("idempotency-key");
+    }
+  });
+});
+
 describe("pay route", () => {
   const post = (app: ReturnType<typeof makeApp>, cookie: string, path: string) =>
     request(app).post(path).set("Origin", ORIGIN).set("Cookie", cookie);
