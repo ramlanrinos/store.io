@@ -44,9 +44,9 @@ class FlywayMigrationTest {
     @Test
     void allMigrationsAreApplied() {
         Integer applied = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('1', '2', '3', '4', '5', '6', '7') AND success = 1",
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('1', '2', '3', '4', '5', '6', '7', '8') AND success = 1",
                 Integer.class);
-        assertThat(applied).isEqualTo(7);
+        assertThat(applied).isEqualTo(8);
     }
 
     @Test
@@ -167,5 +167,15 @@ class FlywayMigrationTest {
         insertOrder("PAID", "10.00");
         Integer claimed = jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE refund_claimed = TRUE", Integer.class);
         assertThat(claimed).isZero();
+    }
+
+    @Test
+    void theSummaryIndexExists() {
+        Integer applied = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '8' AND success = 1", Integer.class);
+        Integer indexes = jdbc.queryForObject("SELECT COUNT(DISTINCT index_name) FROM information_schema.statistics "
+                + "WHERE table_schema = DATABASE() AND table_name = 'orders' AND index_name = 'idx_orders_status_created_total'", Integer.class);
+        assertThat(applied).isEqualTo(1);
+        assertThat(indexes).isEqualTo(1);
     }
 }

@@ -101,7 +101,7 @@ class OpenApiIntegrationTest {
         paths.properties().forEach(e -> e.getValue().propertyNames()
                 .forEach(method -> documented.add(method + " " + e.getKey())));
 
-        assertThat(expected).hasSize(13); // 5 customer order endpoints, 6 admin order endpoints, the audit log and the payment webhook
+        assertThat(expected).hasSize(14); // 5 customer order endpoints, 7 admin order endpoints, the audit log and the payment webhook
         assertThat(documented).containsAll(expected);
     }
 
@@ -120,7 +120,7 @@ class OpenApiIntegrationTest {
             }
         }));
 
-        assertThat(bearer).hasSize(12)
+        assertThat(bearer).hasSize(13)
                 .allMatch(n -> n.contains("/api/v1/orders") || n.contains("/api/v1/admin/orders")
                         || n.contains("/api/v1/admin/audit"));
         // The only endpoint without a token is Payment's webhook: it is protected by its signature (ADR-0009).

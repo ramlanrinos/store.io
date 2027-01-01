@@ -17,6 +17,7 @@ Registration, login, JWTs and roles (real features arrive in M2).
 | GET | `/api/v1/auth/me` | `200 {"id","role"}`, any signed-in user (`Authorization: Bearer <access token>`) |
 | GET | `/api/v1/admin/ping` | `200 {"status":"ok"}`, **ADMIN only** (a guard check) |
 | GET | `/api/v1/admin/users` | **ADMIN only.** `200` a page of `{"id","email","role","status","createdAt"}`, newest first. Query: `role`, `status`, `page` (from 0), `size` (default 20, max 100) |
+| GET | `/api/v1/admin/users/summary` | **ADMIN only.** `200` customer counts for the dashboard: `total`, `active`, `locked`, `registeredLast7Days` and `generatedAt`. Admins are not counted; an empty table gives zeros. One aggregate query, answered from the covering index `ix_users_role_status_created` (V6) |
 | POST | `/api/v1/admin/users/{id}/lock` | **ADMIN only.** `200` the user with `status` `LOCKED`. `404` unknown id, `409` own account or another admin |
 | POST | `/api/v1/admin/users/{id}/unlock` | **ADMIN only.** `200` the user with `status` `ACTIVE`. `404` unknown id |
 | GET | `/api/v1/admin/audit` | **ADMIN only.** `200` a page of audit entries `{"id","actorId","action","targetType","targetId","details","createdAt"}`, newest first. Query: `action`, `actor`, `page`, `size` (max 100). Read only: there is no endpoint that writes, changes or deletes entries |
@@ -160,6 +161,7 @@ If `.env` already has `JWT_*=change-me` lines from `.env.example`, delete those 
 `created_at` for the newest-first admin list.
 `V5__audit_log.sql` creates `audit_log` (auto-increment `id`, `actor_id`, `action`, `target_type`, `target_id`,
 `details`, `created_at`) with indexes on time, action and actor.
+`V6__summary_index.sql` adds the covering index (`role`, `status`, `created_at`) that answers the admin customer summary from the index alone.
 
 ## Configuration (environment variables)
 | Variable | Meaning | Default |

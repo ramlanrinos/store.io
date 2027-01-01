@@ -1,6 +1,7 @@
 package io.store.auth.admin;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -14,6 +15,7 @@ import io.store.auth.audit.AuditAction;
 import io.store.auth.audit.AuditLog;
 import io.store.auth.token.RefreshTokenRepository;
 import io.store.auth.user.AccountStatus;
+import io.store.auth.user.CustomerCounts;
 import io.store.auth.user.LockNotAllowedException;
 import io.store.auth.user.Role;
 import io.store.auth.user.User;
@@ -25,6 +27,7 @@ import io.store.auth.user.UserRepository;
 public class UserAdminService {
 
     static final int MAX_PAGE_SIZE = 100;
+    static final Duration RECENT = Duration.ofDays(7);
     private static final String TARGET_TYPE = "USER";
 
     private final UserRepository users;
@@ -37,6 +40,18 @@ public class UserAdminService {
         this.refreshTokens = refreshTokens;
         this.clock = clock;
         this.audit = audit;
+    }
+
+    /** Customer counts for the dashboard (ADR-0010). "Recent" means registered in the last 7 days. */
+    @Transactional(readOnly = true)
+    public CustomerSummary customerSummary() {
+        Instant now = Instant.now(clock);
+        CustomerCounts counts = users.customerCounts(now.minus(RECENT));
+        return new CustomerSummary(counts.getTotal(), counts.getActive(), counts.getLocked(), counts.getRecent(), now);
+    }
+
+    /** What the dashboard shows about customers. */
+    public record CustomerSummary(long total, long active, long locked, long registeredLast7Days, Instant generatedAt) {
     }
 
     /** Newest first. A null role or status means "any". The page size is capped so one call cannot dump the table. */
