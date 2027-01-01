@@ -33,6 +33,11 @@ public class User {
     @Column(nullable = false, length = 20)
     private Role role;
 
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(nullable = false, length = 10)
+    private AccountStatus status = AccountStatus.ACTIVE;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -62,6 +67,18 @@ public class User {
 
     public Role getRole() {
         return role;
+    }
+
+    public AccountStatus getStatus() {
+        return status;
+    }
+
+    public boolean isLocked() {
+        return status == AccountStatus.LOCKED;
+    }
+
+    public void setStatus(AccountStatus status) {
+        this.status = status;
     }
 
     public Instant getCreatedAt() {

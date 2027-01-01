@@ -44,6 +44,7 @@ public class AuthController {
     @ApiResponse(responseCode = "200", description = "Signed in")
     @ApiResponse(responseCode = "400", description = "Malformed request", content = @Content(mediaType = "application/problem+json"))
     @ApiResponse(responseCode = "401", description = "Invalid credentials", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "403", description = "Correct password, but the account is locked", content = @Content(mediaType = "application/problem+json"))
     @PostMapping("/login")
     public TokenResponse login(@Valid @RequestBody LoginRequest request) {
         var user = userService.authenticate(request.email(), request.password());

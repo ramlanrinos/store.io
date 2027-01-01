@@ -70,6 +70,10 @@ public class UserService {
         if (user.isEmpty() || !matches) {
             throw new InvalidCredentialsException();
         }
+        // Only after the password is right, so nobody can find out which emails are locked without the password.
+        if (user.get().isLocked()) {
+            throw new AccountLockedException();
+        }
         return user.get();
     }
 }
