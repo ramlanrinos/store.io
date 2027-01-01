@@ -57,6 +57,13 @@ In CI it is the job `e2e test (Playwright)`.
   history and detail, and cancel it, with the stock going down and coming back; that another customer gets `404` on that order;
   and the **last-item case**: two customers check out at the same moment for the last unit and exactly one gets it
   (`201`) while the other gets `409` "Insufficient stock". It uses its own test products and cancels its test orders.
+- **Payments (M5):** pay with Success (order `PAID`, payment `SUCCEEDED`, a second pay is `409`); refund (order and payment
+  `REFUNDED`); a declined payment then a successful retry on the same order; a delayed payment that becomes `PAID` through
+  the signed webhook; a forged webhook with a wrong signature is refused (`401`) and changes nothing; the same payment
+  request sent to Payment twice charges once (`201`, then `200` with the same payment; another amount under the same key is
+  `422`); Payment needs the internal key; and an unpaid order fails after the payment timeout and gives its stock back.
+  The timeout check runs only when `SMOKE_TIMEOUT_WAIT` (seconds) is set and the stack was started with
+  `PAYMENT_TIMEOUT_MINUTES=1 ORDER_TIMEOUT_POLL_SECONDS=5`, as CI does; otherwise it prints `SKIP`.
 - **Exposure:** that only Nginx is public (the BFF port and the services' API docs are not reachable), that the internal Cart,
   Catalog and Order paths cannot be reached through Nginx, and that Cart and Catalog answer `401` to a missing or wrong
   `X-Internal-Key`. A browser can never reach a service, so that last check calls the services from inside the Compose

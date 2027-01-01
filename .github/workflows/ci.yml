@@ -87,6 +87,12 @@ jobs:
           echo "::add-mask::$WEBHOOK_SECRET"
           sed -i '/^PAYMENT_WEBHOOK_SECRET=/d' .env
           echo "PAYMENT_WEBHOOK_SECRET=$WEBHOOK_SECRET" >> .env
+      # A short payment timeout, so the smoke test can check that an unpaid order fails and gives its stock back.
+      # Only this job: the e2e job and local runs keep the defaults (15 minutes, checked every 30 seconds).
+      - name: Shorten the payment timeout for the smoke test
+        run: |
+          echo "PAYMENT_TIMEOUT_MINUTES=1" >> .env
+          echo "ORDER_TIMEOUT_POLL_SECONDS=5" >> .env
       # A throwaway admin for the smoke test: random password, masked in the logs, used only in this job.
       - name: Create a throwaway admin for the smoke test
         run: |
@@ -109,7 +115,9 @@ jobs:
           done
           echo "Stack did not become healthy in time"
           exit 1
-      - name: Smoke test - auth, catalog, cart, checkout and the last-item case through Nginx and the BFF
+      - name: Smoke test - auth, catalog, cart, checkout, payments and the last-item case through Nginx and the BFF
+        env:
+          SMOKE_TIMEOUT_WAIT: "150"
         run: ./scripts/smoke-test.sh
       - name: Show logs when something failed
         if: failure()

@@ -5,6 +5,7 @@
 #     (Nginx -> BFF -> Catalog service -> MySQL, with the real seed data and the real JWT check)
 #   - Cart and orders: add to cart, checkout, history, cancel, stock going down and back up, and the last-item case
 #     (two customers check out at the same moment, exactly one gets it). Test products and orders are cleaned up.
+#   - Payments (M5): pay, decline then retry, delayed payment, refund, timeout, forged webhook, Payment's idempotency
 #   - Exposure: the internal Catalog and Cart paths are not reachable through Nginx, and the services reject a
 #     missing or wrong X-Internal-Key (checked from inside the Compose network with `docker compose exec`)
 #
@@ -13,6 +14,8 @@
 #   AND have been set in .env when the stack started (the Auth service creates that admin at start-up).
 # Optional: BASE_URL (default http://localhost:${FRONTEND_PORT:-8080}); COMPOSE (default `docker compose`, for example
 # `docker compose -p myproject --env-file my.env` when the stack was started that way).
+# Optional: SMOKE_TIMEOUT_WAIT (seconds to wait for the payment timeout check; 0 or unset skips it; the stack must then
+# run with PAYMENT_TIMEOUT_MINUTES=1 and ORDER_TIMEOUT_POLL_SECONDS=5, as in CI).
 # Uses only bash and curl (grep and sed pick values out of JSON). Prints PASS/FAIL per step and exits 1 if any step failed.
 
 set -u
@@ -324,6 +327,143 @@ expect_status "the winner cancels the order" 200
 # Clean finish: the test products are deleted (soft); the test orders are all cancelled
 call DELETE "/bff/admin/products/${BUY_PRODUCT:-0}" "$AJAR";  expect_status "the buying test product is removed" 204
 call DELETE "/bff/admin/products/${LAST_PRODUCT:-0}" "$AJAR"; expect_status "the last-item test product is removed" 204
+
+COMPOSE="${COMPOSE:-docker compose}"
+# 7f. Payments (M5, ADR-0009): pay, decline then retry, delayed, refund, timeout, the webhook and the internal paths.
+# Uses its own test product (stock 6) and the first customer. Every order it makes ends cancelled, refunded or failed,
+# so the stock is back to 6 at the end.
+# The timeout check waits for Order's payment timeout. CI starts the stack with PAYMENT_TIMEOUT_MINUTES=1 and
+# ORDER_TIMEOUT_POLL_SECONDS=5 and sets SMOKE_TIMEOUT_WAIT=150. With the default of 15 minutes it is skipped.
+PAY_NAME="SmokePay-$RANDOM$RANDOM"
+test_product "$PAY_NAME" 6
+PAY_PRODUCT=$BUY_ID
+[ -n "$PAY_PRODUCT" ] && pass "admin creates the product for the payment tests (stock 6)" || fail "could not create the payment test product"
+buy_one() { # -> puts 1 unit in the cart and checks out; sets PAY_ORDER
+  call POST /bff/cart/items "$CJAR" "{\"productId\":${PAY_PRODUCT:-0},\"quantity\":1}"
+  [ "$STATUS" = "200" ] || fail "could not add the payment test product to the cart: $STATUS"
+  call POST /bff/orders "$CJAR" "$SHIPPING" "smoke-key-$RANDOM$RANDOM-pay"
+  [ "$STATUS" = "201" ] || fail "could not check out the payment test order: $STATUS $(head -c 200 "$WORK/body")"
+  PAY_ORDER=$(json_number id)
+}
+wait_for_status() { # ORDER_ID STATUS SECONDS -> succeeds when the order reaches STATUS in time
+  local end=$((SECONDS + $3))
+  while [ "$SECONDS" -lt "$end" ]; do
+    call GET "/bff/orders/$1" "$CJAR"
+    if grep -q "\"status\":\"$2\"" "$WORK/body"; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
+
+# The order that is never paid: the timeout job must fail it and give the stock back (checked at the end).
+buy_one; TIMEOUT_ORDER=$PAY_ORDER
+[ "$(stock_of "${PAY_PRODUCT:-0}")" = "5" ] && pass "checkout reserved 1 unit (stock 5)" || fail "stock should be 5"
+
+# Pay with Success
+buy_one; PAID_ORDER=$PAY_ORDER
+call POST "/bff/orders/${PAID_ORDER:-0}/pay" "$CJAR" '{"scenario":"SUCCESS"}'
+expect_status "paying with Success" 200
+expect_body "the order is PAID" '"status":"PAID"'
+PAID_PAYMENT=$(json_number paymentId)
+call GET "/bff/payments/${PAID_PAYMENT:-0}" "$CJAR"
+expect_status "the customer reads the payment" 200
+expect_body "the payment SUCCEEDED" '"status":"SUCCEEDED"'
+call POST "/bff/orders/${PAID_ORDER:-0}/pay" "$CJAR" '{"scenario":"SUCCESS"}'
+expect_status "a paid order cannot be paid again" 409
+call POST /bff/orders/${PAID_ORDER:-0}/pay "$CJAR" '{"scenario":"NOPE"}'
+expect_status "an unknown scenario is refused" 400
+
+# Refund (the customer cancels a PAID order)
+call POST "/bff/orders/${PAID_ORDER:-0}/cancel" "$CJAR"
+expect_status "refunding the paid order" 200
+expect_body "the order is REFUNDED" '"status":"REFUNDED"'
+call GET "/bff/payments/${PAID_PAYMENT:-0}" "$CJAR"
+expect_body "the payment is REFUNDED" '"status":"REFUNDED"'
+call POST "/bff/orders/${PAID_ORDER:-0}/cancel" "$CJAR"
+expect_status "a second refund is refused" 409
+
+# Decline, then retry on the same order
+buy_one; RETRY_ORDER=$PAY_ORDER
+call POST "/bff/orders/${RETRY_ORDER:-0}/pay" "$CJAR" '{"scenario":"DECLINED"}'
+expect_status "paying with Declined" 200
+expect_body "the order is still waiting for payment" '"status":"PENDING_PAYMENT"'
+expect_body "one declined attempt is counted" '"failedAttempts":1'
+call POST "/bff/orders/${RETRY_ORDER:-0}/pay" "$CJAR" '{"scenario":"SUCCESS"}'
+expect_status "the retry with Success" 200
+expect_body "the retried order is PAID" '"status":"PAID"'
+call POST "/bff/orders/${RETRY_ORDER:-0}/cancel" "$CJAR"
+expect_status "refunding the retried order" 200
+
+# Delayed: pending at first, the signed webhook from Payment then completes it
+buy_one; DELAYED_ORDER=$PAY_ORDER
+call POST "/bff/orders/${DELAYED_ORDER:-0}/pay" "$CJAR" '{"scenario":"DELAYED"}'
+expect_status "paying with Delayed" 200
+expect_body "the order waits for the result" '"paymentPending":true'
+if wait_for_status "${DELAYED_ORDER:-0}" PAID 40; then pass "the delayed payment completed through the webhook (PAID)"; else fail "the delayed order did not become PAID in 40 s: $(head -c 300 "$WORK/body")"; fi
+call POST "/bff/orders/${DELAYED_ORDER:-0}/cancel" "$CJAR"
+expect_status "refunding the delayed order" 200
+
+# The internal payment paths are not reachable through Nginx
+call POST /api/v1/internal/payments "$NOJAR" '{}'
+expect_no_body "the Payment internal API is not reachable through Nginx" '"orderId"'
+call POST /api/v1/internal/payment-events "$NOJAR" '{}'
+expect_no_body "the Order webhook is not reachable through Nginx" '"title"'
+
+# From inside the Compose network: the webhook signature, the internal key and the idempotency of Payment
+if $COMPOSE ps -q bff 2>/dev/null | grep -q .; then
+  internal_call() { # METHOD URL INTERNAL_KEY IDEMPOTENCY_KEY BODY -> prints "STATUS BODY"
+    $COMPOSE exec -T bff node -e "const [m,u,k,i,b]=process.argv.slice(1);fetch(u,{method:m,headers:{'Content-Type':'application/json',...(k?{'X-Internal-Key':k}:{}),...(i?{'Idempotency-Key':i}:{})},body:b||undefined}).then(async r=>console.log(r.status+' '+await r.text())).catch(()=>console.log('000'))" "$@" 2>/dev/null | tr -d '\r\n'
+  }
+  PAYMENTS_URL="http://payment-service:8080/api/v1/internal/payments"
+  EVENTS_URL="http://order-service:8080/api/v1/internal/payment-events"
+
+  # A forged "payment succeeded" event with a wrong signature is refused, and the order does not change
+  buy_one; FORGED_ORDER=$PAY_ORDER
+  EVENT="{\"eventId\":\"smoke-forged-$RANDOM\",\"paymentId\":1,\"orderId\":${FORGED_ORDER:-0},\"type\":\"PAYMENT_SUCCEEDED\"}"
+  FORGED=$($COMPOSE exec -T bff node -e "fetch(process.argv[1],{method:'POST',headers:{'Content-Type':'application/json','X-Webhook-Timestamp':String(Math.floor(Date.now()/1000)),'X-Webhook-Signature':'0000000000000000000000000000000000000000000000000000000000000000'},body:process.argv[2]}).then(r=>console.log(r.status)).catch(()=>console.log('000'))" "$EVENTS_URL" "$EVENT" 2>/dev/null | tr -d '\r\n')
+  [ "$FORGED" = "401" ] && pass "a webhook with a wrong signature is refused (401)" || fail "the forged webhook got $FORGED, expected 401"
+  call GET "/bff/orders/${FORGED_ORDER:-0}" "$CJAR"
+  expect_body "the forged event did not change the order" '"status":"PENDING_PAYMENT"'
+  call POST "/bff/orders/${FORGED_ORDER:-0}/cancel" "$CJAR"
+  expect_status "the forged-event order is cancelled" 200
+
+  # Payment: the internal key is required, and the same Idempotency-Key charges once
+  INTERNAL_KEY=$($COMPOSE exec -T payment-service printenv INTERNAL_API_KEY 2>/dev/null | tr -d '\r\n')
+  if [ -z "$INTERNAL_KEY" ]; then
+    fail "could not read the internal key from the Payment container"
+  else
+    CUSTOMER_UUID=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen)
+    DIRECT_ORDER=$((900000000 + RANDOM))
+    PAY_BODY="{\"orderId\":$DIRECT_ORDER,\"customerId\":\"$CUSTOMER_UUID\",\"amount\":10.00,\"scenario\":\"SUCCESS\"}"
+    OTHER_BODY="{\"orderId\":$DIRECT_ORDER,\"customerId\":\"$CUSTOMER_UUID\",\"amount\":99.00,\"scenario\":\"SUCCESS\"}"
+    IDEM="smoke-direct-$RANDOM$RANDOM"
+    R=$(internal_call POST "$PAYMENTS_URL" "" "$IDEM" "$PAY_BODY"); [ "${R%% *}" = "401" ] && pass "Payment: no internal key is rejected (401)" || fail "Payment accepted a request without the internal key: $R"
+    R=$(internal_call POST "$PAYMENTS_URL" wrong-key-0123456789 "$IDEM" "$PAY_BODY"); [ "${R%% *}" = "401" ] && pass "Payment: a wrong internal key is rejected (401)" || fail "Payment accepted a wrong internal key: $R"
+    R1=$(internal_call POST "$PAYMENTS_URL" "$INTERNAL_KEY" "$IDEM" "$PAY_BODY")
+    R2=$(internal_call POST "$PAYMENTS_URL" "$INTERNAL_KEY" "$IDEM" "$PAY_BODY")
+    ID1=$(echo "$R1" | grep -o '"id":[0-9]*' | head -n1); ID2=$(echo "$R2" | grep -o '"id":[0-9]*' | head -n1)
+    if [ "${R1%% *}" = "201" ] && [ "${R2%% *}" = "200" ] && [ -n "$ID1" ] && [ "$ID1" = "$ID2" ]; then
+      pass "the same payment request twice charges once (201, then 200 with the same payment)"
+    else
+      fail "same payment request twice: expected 201 then 200 with one id, got: $R1 / $R2"
+    fi
+    R=$(internal_call POST "$PAYMENTS_URL" "$INTERNAL_KEY" "$IDEM" "$OTHER_BODY"); [ "${R%% *}" = "422" ] && pass "the same key with another amount is refused (422)" || fail "key reuse: expected 422, got $R"
+    R=$(internal_call POST "$PAYMENTS_URL" "$INTERNAL_KEY" "smoke-other-$RANDOM$RANDOM" "$PAY_BODY"); [ "${R%% *}" = "409" ] && pass "a second live payment for the same order is refused (409)" || fail "second live payment: expected 409, got $R"
+  fi
+else
+  echo "SKIP  webhook and Payment internal checks (docker compose is not available for this stack here)"
+fi
+
+# The timeout: the order that was never paid fails and its stock goes back
+TIMEOUT_WAIT="${SMOKE_TIMEOUT_WAIT:-0}"
+if [ "$TIMEOUT_WAIT" -gt 0 ]; then
+  if wait_for_status "${TIMEOUT_ORDER:-0}" FAILED "$TIMEOUT_WAIT"; then pass "an unpaid order fails after the payment timeout"; else fail "the unpaid order did not fail within $TIMEOUT_WAIT s: $(head -c 300 "$WORK/body")"; fi
+else
+  echo "SKIP  payment timeout check (set SMOKE_TIMEOUT_WAIT and start the stack with PAYMENT_TIMEOUT_MINUTES=1 ORDER_TIMEOUT_POLL_SECONDS=5)"
+  call POST "/bff/orders/${TIMEOUT_ORDER:-0}/cancel" "$CJAR"
+fi
+[ "$(stock_of "${PAY_PRODUCT:-0}")" = "6" ] && pass "every payment test order gave its stock back (stock 6)" || fail "stock should be 6 again"
+call DELETE "/bff/admin/products/${PAY_PRODUCT:-0}" "$AJAR"; expect_status "the payment test product is removed" 204
 
 # 7e. The internal APIs (ADR-0008) are for the services only.
 # Nginx forwards only /bff/, so every other path falls back to the React page (no JSON), and the BFF has no route for them.
