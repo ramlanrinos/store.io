@@ -85,4 +85,14 @@ class FlywayMigrationTest {
         assertThat(applied).isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class)).isZero();
     }
+
+    @Test
+    void theSummaryIndexExists() {
+        Integer applied = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '6' AND success = 1", Integer.class);
+        Integer indexes = jdbcTemplate.queryForObject("SELECT COUNT(DISTINCT index_name) FROM information_schema.statistics "
+                + "WHERE table_schema = DATABASE() AND table_name = 'users' AND index_name = 'ix_users_role_status_created'", Integer.class);
+        assertThat(applied).isEqualTo(1);
+        assertThat(indexes).isEqualTo(1);
+    }
 }

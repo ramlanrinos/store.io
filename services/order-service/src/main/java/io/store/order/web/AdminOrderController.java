@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import io.store.order.docs.OpenApiConfig;
 import io.store.order.order.OrderAdminService;
+import io.store.order.order.OrderPeriod;
+import io.store.order.order.OrderSummaryService;
 import io.store.order.order.OrderStatus;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -31,9 +33,11 @@ import jakarta.validation.constraints.Positive;
 public class AdminOrderController {
 
     private final OrderAdminService admin;
+    private final OrderSummaryService summary;
 
-    public AdminOrderController(OrderAdminService admin) {
+    public AdminOrderController(OrderAdminService admin, OrderSummaryService summary) {
         this.admin = admin;
+        this.summary = summary;
     }
 
     @Operation(summary = "List all orders", description = "Newest first. Optional filters by status and by customer id. "
@@ -48,6 +52,19 @@ public class AdminOrderController {
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         return PageResponse.from(admin.list(status, customerId, page, size), AdminOrderSummaryResponse::from);
+    }
+
+    @Operation(summary = "Dashboard summary", description = "Order counts for every status and revenue in LKR: "
+            + "gross (everything paid), refunded, and net (gross minus refunded). PAID, PROCESSING, SHIPPED and DELIVERED "
+            + "orders are net revenue, REFUNDED ones are refunded, all other statuses never produced money. "
+            + "The period is by order creation date. With no orders everything is zero.")
+    @ApiResponse(responseCode = "200", description = "The summary")
+    @ApiResponse(responseCode = "400", description = "Unknown period", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "401", description = "No valid token", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "403", description = "Not an admin", content = @Content(mediaType = "application/problem+json"))
+    @GetMapping("/summary")
+    public DashboardSummaryResponse summary(@RequestParam(defaultValue = "ALL") OrderPeriod period) {
+        return DashboardSummaryResponse.from(summary.summary(period));
     }
 
     @Operation(summary = "One order", description = "Any order, with its owner and whether a refund is in progress.")

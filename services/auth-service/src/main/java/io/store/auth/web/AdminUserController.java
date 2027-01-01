@@ -48,6 +48,17 @@ public class AdminUserController {
         return PageResponse.from(admin.list(role, status, page, size), AdminUserResponse::from);
     }
 
+    @Operation(summary = "Customer summary", description = "Customer counts for the dashboard: total, active, locked and "
+            + "registered in the last 7 days. Admins are not counted. An empty table gives zeros.",
+            security = @SecurityRequirement(name = OpenApiConfig.BEARER))
+    @ApiResponse(responseCode = "200", description = "The counts")
+    @ApiResponse(responseCode = "401", description = "Missing or invalid token", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "403", description = "Caller is not an admin", content = @Content(mediaType = "application/problem+json"))
+    @GetMapping("/summary")
+    public UserAdminService.CustomerSummary summary() {
+        return admin.customerSummary();
+    }
+
     @Operation(summary = "Lock an account",
             description = "The user can no longer log in or refresh, and their refresh tokens are revoked. "
                     + "An access token already issued works until it expires (ADR-0010). Repeating it is harmless.",

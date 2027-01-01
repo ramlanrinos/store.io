@@ -136,4 +136,13 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     @Query(value = "select count(*) from payment_events where event_id = :eventId", nativeQuery = true)
     long eventCount(@Param("eventId") String eventId);
+
+    /** The dashboard numbers for all time: one row per status that has orders (counts and sums done by MySQL). */
+    @Query("select o.status as status, count(o) as orders, sum(o.total) as total from Order o group by o.status")
+    List<StatusTotal> totalsByStatus();
+
+    /** The same, for orders created at or after {@code from}. */
+    @Query("select o.status as status, count(o) as orders, sum(o.total) as total from Order o "
+            + "where o.createdAt >= :from group by o.status")
+    List<StatusTotal> totalsByStatusSince(@Param("from") Instant from);
 }
