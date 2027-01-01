@@ -37,6 +37,42 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("update Order o set o.status = :to where o.id = :id and o.status = :from")
     int transition(@Param("id") long id, @Param("from") OrderStatus from, @Param("to") OrderStatus to);
 
+    /** The order with its lines, whoever owns it (admin only). */
+    @EntityGraph(attributePaths = "items")
+    Optional<Order> findWithItemsById(Long id);
+
+    /** Admin list. A null filter means "any". */
+    @Query("select o from Order o where (:status is null or o.status = :status) "
+            + "and (:customerId is null or o.customerId = :customerId)")
+    Page<Order> search(@Param("status") OrderStatus status, @Param("customerId") UUID customerId, Pageable pageable);
+
+    /**
+     * An admin moves a paid order forward (PAID to PROCESSING to SHIPPED to DELIVERED). One statement checks the
+     * current status and that no refund is in progress, so two admins clicking at once cannot both win, and an order
+     * that is being refunded cannot be shipped. Returns 1 if this call changed it, 0 if not.
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Order o set o.status = :to where o.id = :id and o.status = :from and o.refundClaimed = false")
+    int advance(@Param("id") long id, @Param("from") OrderStatus from, @Param("to") OrderStatus to);
+
+    /**
+     * A refund of a PAID or PROCESSING order starts: from now on the order cannot move forward. Returns 1 if this
+     * call made the claim, 0 if the order is not refundable or the claim was already made.
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Order o set o.refundClaimed = true where o.id = :id and o.refundClaimed = false and o.status in "
+            + "(io.store.order.order.OrderStatus.PAID, io.store.order.order.OrderStatus.PROCESSING)")
+    int claimRefund(@Param("id") long id);
+
+    /** The refund went through: PAID or PROCESSING to REFUNDED. A shipped order never matches. */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Order o set o.status = io.store.order.order.OrderStatus.REFUNDED where o.id = :id and o.status in "
+            + "(io.store.order.order.OrderStatus.PAID, io.store.order.order.OrderStatus.PROCESSING)")
+    int markRefunded(@Param("id") long id);
+
     // The payment updates below are single conditional statements, like transition(): the check and the change
     // happen together, so a double click or a repeated webhook changes the order once. Each returns 1 if this call
     // changed the order, 0 if not.

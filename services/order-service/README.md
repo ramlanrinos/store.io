@@ -22,7 +22,7 @@ The customer is the user id in the access token (`sub`), never an id from the re
 | GET | `/api/v1/orders?page=0&size=20` | my orders, newest first (`size` 1 to 50) | 200 page: `content` (`id`, `status`, `total`, `createdAt`), `page`, `size`, `totalElements`, `totalPages` |
 | GET | `/api/v1/orders/{id}` | one order: `status`, `total`, `shipping`, `items` (`productId`, `name`, `unitPrice`, `quantity`, `lineTotal`) | 200, or 404 |
 | POST | `/api/v1/orders/{id}/pay` | one payment attempt: body `{"scenario": "SUCCESS" \| "DECLINED" \| "DELAYED"}`. The amount is the order's own total | 200 with the order, 404, 409, or 503 |
-| POST | `/api/v1/orders/{id}/cancel` | cancel my own order. Unpaid: stock goes back. `PAID`: refunded first, then stock goes back | 200 with the order, 404, 409, or 503 |
+| POST | `/api/v1/orders/{id}/cancel` | cancel my own order. Unpaid: stock goes back. `PAID` or `PROCESSING`: refunded first, then stock goes back. `SHIPPED` and `DELIVERED` cannot be cancelled or refunded | 200 with the order, 404, 409, or 503 |
 
 The order also shows `failedAttempts` (declined attempts so far), `paymentPending` (an attempt is still running) and `paymentId` (the live payment: pending, paid or refunded; `null` before any, and after declines only), which the page uses to load the transactions from Payment.
 
@@ -34,7 +34,22 @@ The same customer and `Idempotency-Key` (8 to 64 characters: letters, digits, `-
 - same key after a failed checkout (stock short, a service down): `409` "Checkout already failed", start again with a new key;
 - no key, or a malformed one: `400`.
 
-Statuses: `PENDING` (checkout is running, internal), `PENDING_PAYMENT`, `PAID`, `FAILED`, `CANCELLED`, `REFUNDED`. Only these moves exist (one table in `OrderStatus`): `PENDING` to `PENDING_PAYMENT` or `CANCELLED`; `PENDING_PAYMENT` to `PAID`, `FAILED` or `CANCELLED`; `PAID` to `REFUNDED`.
+Statuses: `PENDING` (checkout is running, internal), `PENDING_PAYMENT`, `PAID`, `PROCESSING`, `SHIPPED`, `DELIVERED`, `FAILED`, `CANCELLED`, `REFUNDED`. Only these moves exist (one table in `OrderStatus`): `PENDING` to `PENDING_PAYMENT` or `CANCELLED`; `PENDING_PAYMENT` to `PAID`, `FAILED` or `CANCELLED`; `PAID` to `PROCESSING` or `REFUNDED`; `PROCESSING` to `SHIPPED` or `REFUNDED`; `SHIPPED` to `DELIVERED`. `DELIVERED`, `FAILED`, `CANCELLED` and `REFUNDED` are final.
+
+### Admin API and fulfilment (M6, ADR-0010, needs the `ADMIN` role)
+A visitor gets `401`, a customer `403`. Lists use the same page shape as the customer API; `size` is 1 to 100.
+
+| Method | Path | Does | Success |
+|---|---|---|---|
+| GET | `/api/v1/admin/orders?status=&customerId=&page=0&size=20` | every order, newest first, filtered by status and by customer | 200 page of `id`, `customerId`, `status`, `total`, `createdAt`; 400 for a bad filter |
+| GET | `/api/v1/admin/orders/{id}` | any order: `customerId`, `refundInProgress` and `order` (the same body as the customer API) | 200, or 404 |
+| POST | `/api/v1/admin/orders/{id}/process` | `PAID` to `PROCESSING` | 200, 404, or 409 |
+| POST | `/api/v1/admin/orders/{id}/ship` | `PROCESSING` to `SHIPPED` | 200, 404, or 409 |
+| POST | `/api/v1/admin/orders/{id}/deliver` | `SHIPPED` to `DELIVERED` | 200, 404, or 409 |
+
+- Each move is **one conditional `UPDATE`** that checks the expected status and that no refund is in progress. Two admins clicking at once: one gets `200`, the other `409` (the order already moved on). A repeat is also a `409`.
+- **Refund claim.** Cancelling a `PAID` or `PROCESSING` order first sets `refund_claimed` in one conditional update. From then on the order cannot move forward (`409 "has a refund in progress"`), so a parcel cannot be shipped while the money is being given back. If the refund call fails (`503`) the claim stays, because the money state is then unknown. The customer's retry (or the admin refund of the next task) finishes it; the refund and the stock release are idempotent.
+- The admin refund and the audit log of these actions come in the next task.
 
 ### Paying (ADR-0009)
 - Order calls Payment with `X-Internal-Key`, the order's stored total and the idempotency key `order-<id>-attempt-<n>` (`n` = declined attempts + 1). A double click is a replay of the same attempt in Payment, never a second charge.
@@ -42,7 +57,7 @@ Statuses: `PENDING` (checkout is running, internal), `PENDING_PAYMENT`, `PAID`, 
 - If Payment is slow or down the answer is `503` and the order is unchanged; trying again is safe.
 - The answer to the pay call and the webhook go through the same idempotent method. If a payment succeeds after its order was cancelled or failed, Order asks Payment for a refund at once.
 - Payment timeout: a job runs every `ORDER_TIMEOUT_POLL_SECONDS`. An order still `PENDING_PAYMENT` after `PAYMENT_TIMEOUT_MINUTES` (counted from `created_at`) is checked: if it has a pending attempt, Order asks Payment first, and a `SUCCEEDED` answer makes it `PAID`. Otherwise one conditional update makes it `FAILED` (only one caller can win the race with a payment or a cancel) and the stock goes back to Catalog, best effort. Running the job again is safe. If Payment cannot be reached the order is skipped until the next run. A payment that succeeds later is refunded.
-- Cancelling a `PAID` order: the refund call comes first, then the stock is released and the order becomes `REFUNDED`. If either call fails the answer is `503`, the order stays `PAID`, and a retry is safe (the refund and the release are idempotent). Orders that were `CONFIRMED` before M5 became `PAID` without a payment id; cancelling one asks for no refund because nothing was charged.
+- Cancelling a `PAID` order: the refund call comes first, then the stock is released and the order becomes `REFUNDED`. If either call fails the answer is `503`, the order keeps its status (and stays claimed for the refund, see below), and a retry is safe (the refund and the release are idempotent). Orders that were `CONFIRMED` before M5 became `PAID` without a payment id; cancelling one asks for no refund because nothing was charged.
 
 ### Payment webhook (called by Payment only)
 | Method | Path | Does |
@@ -74,6 +89,7 @@ Flyway migrations:
 | `V3__order_items.sql` | `order_items` (product id, name and unit price snapshot, quantity), a foreign key to `orders`, one line per product, and `CHECK`s for price and quantity |
 | `V4__order_payment.sql` | the payment states (the `CHECK` is replaced; old `CONFIRMED` rows become `PAID`), `failed_attempts`, `payment_id`, `payment_pending`, and `payment_events` (applied webhook event ids, one row each) |
 | `V5__checkout_idempotency.sql` | `idempotency_key` and `request_hash` on `orders` (null on old orders) and a unique constraint on (`customer_id`, `idempotency_key`) |
+| `V6__fulfilment.sql` | widens the status `CHECK` with `PROCESSING`, `SHIPPED` and `DELIVERED` (existing orders are unchanged), adds `refund_claimed` (default false) and an index on (`status`, `id`) for the admin list |
 
 ## Configuration (environment variables)
 | Variable | Meaning | Default |

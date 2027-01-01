@@ -51,7 +51,9 @@ export default function OrderDetailPage() {
   if (!order.data) return <p>Loading…</p>;
 
   const o = updated && updated.id === order.data.id ? updated : order.data;
-  const refund = o.status === "PAID"; // cancelling a paid order refunds it (Order does the refund first)
+  // Cancelling a paid order refunds it (Order does the refund first). That still works while the order is being
+  // processed, but not once it has shipped (ADR-0010).
+  const refund = o.status === "PAID" || o.status === "PROCESSING";
 
   async function onCancel() {
     setBusy(true);
@@ -84,7 +86,10 @@ export default function OrderDetailPage() {
       )}
       {o.paymentId !== null && <Transactions paymentId={o.paymentId} status={o.status} />}
       {error && <p role="alert" className="mt-4 text-red-700">{error}</p>}
-      {((o.status === "PENDING_PAYMENT" && !o.paymentPending) || o.status === "PAID") && (
+      {o.status === "SHIPPED" && (
+        <p className="mt-4 text-slate-700">Your order is on its way. It can no longer be cancelled or refunded.</p>
+      )}
+      {((o.status === "PENDING_PAYMENT" && !o.paymentPending) || refund) && (
         <div className="mt-4">
           {confirming ? (
             <span role="group" aria-label={refund ? "Confirm refunding this order" : "Confirm cancelling this order"}>

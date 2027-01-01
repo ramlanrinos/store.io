@@ -17,7 +17,7 @@ const catalog: Record<number, Item> = {
 const shipping = { name: "Nimal Perera", line1: "12 Galle Road", line2: null, city: "Colombo", phone: "0771234567" };
 
 interface FakeOrder {
-  id: number; status: "PENDING" | "PENDING_PAYMENT" | "PAID" | "FAILED" | "CANCELLED" | "REFUNDED"; total: number; shipping: typeof shipping;
+  id: number; status: "PENDING" | "PENDING_PAYMENT" | "PAID" | "PROCESSING" | "SHIPPED" | "DELIVERED" | "FAILED" | "CANCELLED" | "REFUNDED"; total: number; shipping: typeof shipping;
   items: { productId: number; name: string; unitPrice: number; quantity: number; lineTotal: number }[]; createdAt: string;
   failedAttempts: number; paymentPending: boolean; paymentId: number | null;
 }
@@ -100,7 +100,7 @@ beforeEach(() => {
     if (cancel && method === "POST") {
       if (cancelReply) return cancelReply();
       const o = orders.find((x) => x.id === Number(cancel[1]))!;
-      o.status = o.status === "PAID" ? "REFUNDED" : "CANCELLED";
+      o.status = o.status === "PAID" || o.status === "PROCESSING" ? "REFUNDED" : "CANCELLED";
       return json(o);
     }
     const one = /^\/bff\/orders\/(\d+)$/.exec(path);
@@ -809,6 +809,35 @@ describe("payment on the order page", () => {
     expect(requests.find((r) => r.path === "/bff/orders/1/cancel")).toMatchObject({ method: "POST" });
     expect(await screen.findByText(/Refund · refunded/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Refund order" })).not.toBeInTheDocument();
+  });
+
+  it("shows the fulfilment states with their own badge", async () => {
+    for (const [status, label] of [["PROCESSING", "Processing"], ["SHIPPED", "Shipped"], ["DELIVERED", "Delivered"]] as const) {
+      orders = [{ ...makeOrder(1, status), paymentId: 50 }];
+      const view = open("/orders/1");
+      expect(await screen.findByText(label)).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it("still lets the customer refund an order that is being processed", async () => {
+    orders = [{ ...makeOrder(1, "PROCESSING"), paymentId: 50 }];
+    open("/orders/1");
+    fireEvent.click(await screen.findByRole("button", { name: "Refund order" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, refund order" }));
+
+    expect(await screen.findByText("Refunded")).toBeInTheDocument();
+    expect(requests.find((r) => r.path === "/bff/orders/1/cancel")).toMatchObject({ method: "POST" });
+  });
+
+  it.each(["SHIPPED", "DELIVERED"] as const)("offers no cancel or refund once the order is %s", async (status) => {
+    orders = [{ ...makeOrder(1, status), paymentId: 50 }];
+    open("/orders/1");
+    await screen.findByText(status === "SHIPPED" ? "Shipped" : "Delivered");
+
+    expect(screen.queryByRole("button", { name: "Refund order" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel order" })).not.toBeInTheDocument();
+    if (status === "SHIPPED") expect(screen.getByText(/can no longer be cancelled or refunded/)).toBeInTheDocument();
   });
 
   it("keeps the order PAID and says nothing was changed when the refund fails with 503", async () => {

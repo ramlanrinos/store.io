@@ -19,6 +19,7 @@ import io.store.order.order.CheckoutFailedException;
 import io.store.order.order.CheckoutInProgressException;
 import io.store.order.order.EmptyCartException;
 import io.store.order.order.IdempotencyKeyReusedException;
+import io.store.order.order.OrderNotAdvanceableException;
 import io.store.order.order.OrderNotCancellableException;
 import io.store.order.order.OrderNotFoundException;
 import io.store.order.order.OrderNotPayableException;
@@ -81,6 +82,13 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleOrderNotFound(OrderNotFoundException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
         problem.setTitle("Order not found");
+        return problem;
+    }
+
+    @ExceptionHandler(OrderNotAdvanceableException.class)
+    public ProblemDetail handleNotAdvanceable(OrderNotAdvanceableException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Order cannot move forward");
         return problem;
     }
 

@@ -58,6 +58,10 @@ public class Order {
     @Column(name = "payment_pending", nullable = false)
     private boolean paymentPending;
 
+    /** True once a refund of this order has started (ADR-0010): the order can no longer move forward. */
+    @Column(name = "refund_claimed", nullable = false)
+    private boolean refundClaimed;
+
     /** The caller's Idempotency-Key for checkout (null on orders from before M5). Unique per customer. */
     @Column(name = "idempotency_key", length = 64, updatable = false)
     private String idempotencyKey;
@@ -151,6 +155,10 @@ public class Order {
 
     public Long getPaymentId() {
         return paymentId;
+    }
+
+    public boolean isRefundClaimed() {
+        return refundClaimed;
     }
 
     public boolean isPaymentPending() {

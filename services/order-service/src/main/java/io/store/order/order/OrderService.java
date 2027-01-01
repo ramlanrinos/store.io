@@ -210,10 +210,11 @@ public class OrderService {
      *
      * <ul>
      * <li>PENDING_PAYMENT with no attempt running: the order is CANCELLED and the stock goes back.</li>
-     * <li>PAID: Payment is asked for the refund first, then the stock goes back and the order is REFUNDED. If any
+     * <li>PAID or PROCESSING: the order is claimed for the refund (it can no longer move forward), then Payment is
+     * asked for the refund first, then the stock goes back and the order is REFUNDED. If any
      * call fails the answer is 503 and the order stays PAID; the refund and the release are idempotent, so the
      * customer can simply try again.</li>
-     * <li>Any other state, or an attempt still running: 409.</li>
+     * <li>Any other state (for example SHIPPED or DELIVERED: no refund after shipping), or an attempt still running: 409.</li>
      * </ul>
      * The status change is one conditional update, so two cancels at the same moment cannot both succeed.
      */
@@ -232,7 +233,12 @@ public class OrderService {
                 }
                 giveBackQuietly(orderId);
             }
-            case PAID -> {
+            case PAID, PROCESSING -> {
+                // Claim first (ADR-0010): from now on an admin cannot ship this order. If a claim exists already, this
+                // is a retry after a failed refund (or a second click): the refund and the release are idempotent.
+                if (!writer.claimRefund(orderId) && !isRefundClaimed(orderId)) {
+                    throw new OrderNotCancellableException(orderId, currentStatus(orderId), false);
+                }
                 if (order.getPaymentId() != null) { // old rows from before M5 were never charged
                     payments.refund(order.getPaymentId());
                 }
@@ -244,6 +250,14 @@ public class OrderService {
             default -> throw new OrderNotCancellableException(orderId, order.getStatus(), false);
         }
         return get(customerId, orderId);
+    }
+
+    /** True if the order is still refundable (PAID or PROCESSING) and a refund has been claimed already. */
+    private boolean isRefundClaimed(long orderId) {
+        return orders.findById(orderId)
+                .map(o -> o.isRefundClaimed()
+                        && (o.getStatus() == OrderStatus.PAID || o.getStatus() == OrderStatus.PROCESSING))
+                .orElse(false);
     }
 
     private OrderStatus currentStatus(long orderId) {
