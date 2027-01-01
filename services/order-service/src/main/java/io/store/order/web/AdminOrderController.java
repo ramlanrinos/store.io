@@ -2,6 +2,8 @@ package io.store.order.web;
 
 import java.util.UUID;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -65,8 +67,8 @@ public class AdminOrderController {
     @ApiResponse(responseCode = "404", description = "No such order", content = @Content(mediaType = "application/problem+json"))
     @ApiResponse(responseCode = "409", description = "Not PAID, or a refund is in progress", content = @Content(mediaType = "application/problem+json"))
     @PostMapping("/{id}/process")
-    public AdminOrderResponse process(@PathVariable @Positive long id) {
-        return AdminOrderResponse.from(admin.process(id));
+    public AdminOrderResponse process(@AuthenticationPrincipal Jwt jwt, @PathVariable @Positive long id) {
+        return AdminOrderResponse.from(admin.process(CurrentCustomer.id(jwt), id));
     }
 
     @Operation(summary = "Ship", description = "PROCESSING to SHIPPED. After this the order can no longer be cancelled or refunded.")
@@ -76,8 +78,8 @@ public class AdminOrderController {
     @ApiResponse(responseCode = "404", description = "No such order", content = @Content(mediaType = "application/problem+json"))
     @ApiResponse(responseCode = "409", description = "Not PROCESSING, or a refund is in progress", content = @Content(mediaType = "application/problem+json"))
     @PostMapping("/{id}/ship")
-    public AdminOrderResponse ship(@PathVariable @Positive long id) {
-        return AdminOrderResponse.from(admin.ship(id));
+    public AdminOrderResponse ship(@AuthenticationPrincipal Jwt jwt, @PathVariable @Positive long id) {
+        return AdminOrderResponse.from(admin.ship(CurrentCustomer.id(jwt), id));
     }
 
     @Operation(summary = "Mark delivered", description = "SHIPPED to DELIVERED.")
@@ -87,7 +89,20 @@ public class AdminOrderController {
     @ApiResponse(responseCode = "404", description = "No such order", content = @Content(mediaType = "application/problem+json"))
     @ApiResponse(responseCode = "409", description = "Not SHIPPED", content = @Content(mediaType = "application/problem+json"))
     @PostMapping("/{id}/deliver")
-    public AdminOrderResponse deliver(@PathVariable @Positive long id) {
-        return AdminOrderResponse.from(admin.deliver(id));
+    public AdminOrderResponse deliver(@AuthenticationPrincipal Jwt jwt, @PathVariable @Positive long id) {
+        return AdminOrderResponse.from(admin.deliver(CurrentCustomer.id(jwt), id));
+    }
+
+    @Operation(summary = "Refund", description = "PAID or PROCESSING to REFUNDED: Payment refunds first, then the stock goes back. "
+            + "Idempotent in effect: a second call is a 409 and refunds nothing. The action is written to the audit log.")
+    @ApiResponse(responseCode = "200", description = "The order, now REFUNDED")
+    @ApiResponse(responseCode = "401", description = "No valid token", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "403", description = "Not an admin", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "404", description = "No such order", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "409", description = "Not PAID or PROCESSING (for example shipped, delivered or already refunded)", content = @Content(mediaType = "application/problem+json"))
+    @ApiResponse(responseCode = "503", description = "Payment or Catalog is unavailable; the order stays as it was and the refund can be retried", content = @Content(mediaType = "application/problem+json"))
+    @PostMapping("/{id}/refund")
+    public AdminOrderResponse refund(@AuthenticationPrincipal Jwt jwt, @PathVariable @Positive long id) {
+        return AdminOrderResponse.from(admin.refund(CurrentCustomer.id(jwt), id));
     }
 }

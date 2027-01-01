@@ -46,10 +46,13 @@ A visitor gets `401`, a customer `403`. Lists use the same page shape as the cus
 | POST | `/api/v1/admin/orders/{id}/process` | `PAID` to `PROCESSING` | 200, 404, or 409 |
 | POST | `/api/v1/admin/orders/{id}/ship` | `PROCESSING` to `SHIPPED` | 200, 404, or 409 |
 | POST | `/api/v1/admin/orders/{id}/deliver` | `SHIPPED` to `DELIVERED` | 200, 404, or 409 |
+| POST | `/api/v1/admin/orders/{id}/refund` | refund a `PAID` or `PROCESSING` order: Payment refunds first, then the stock goes back, then `REFUNDED` | 200, 404, 409, or 503 |
+| GET | `/api/v1/admin/audit?action=&actor=&page=0&size=20` | the audit log, newest first, filtered by action and by actor id | 200 page of `id`, `actorId`, `action`, `targetType`, `targetId`, `details`, `createdAt`; 400 for a bad filter |
 
 - Each move is **one conditional `UPDATE`** that checks the expected status and that no refund is in progress. Two admins clicking at once: one gets `200`, the other `409` (the order already moved on). A repeat is also a `409`.
 - **Refund claim.** Cancelling a `PAID` or `PROCESSING` order first sets `refund_claimed` in one conditional update. From then on the order cannot move forward (`409 "has a refund in progress"`), so a parcel cannot be shipped while the money is being given back. If the refund call fails (`503`) the claim stays, because the money state is then unknown. The customer's retry (or the admin refund of the next task) finishes it; the refund and the stock release are idempotent.
-- The admin refund and the audit log of these actions come in the next task.
+- **Admin refund.** It runs the same code as the customer's cancel of a paid order (claim, Payment refund, stock release, `REFUNDED`); only the caller check differs (role instead of ownership). A second call, or an order in any other state (shipped, delivered, already refunded), is a `409` and refunds nothing. If Payment or Catalog is down the answer is `503`, the order stays as it was but claimed, and a retry (by the admin or by the customer) finishes it.
+- **Audit log (`audit_log`, migration V7).** Every admin `process`, `ship`, `deliver` and refund writes one entry: `ORDER_PROCESSED`, `ORDER_SHIPPED`, `ORDER_DELIVERED`, `ORDER_REFUNDED`, with the order id as target and, for moves, `details` such as `PAID -> PROCESSING`. The entry is saved in the **same transaction** as the status change (`AuditLog.record` is `MANDATORY`: it fails when called without a transaction), and only if the order really changed. So a refused move, a repeat, or a failed refund leaves no entry, and if the entry cannot be saved the change is rolled back. The actor is the `sub` of the verified token, never a value from the request. A refund is logged when it **finishes**, with the admin who finished it. The customer's own cancel is not an admin action and is not logged. The log is append-only: the entity is immutable, the repository only saves and searches, and the API only reads (database triggers to enforce it are part of the security review). The fields match the Auth audit log so the BFF can merge both by time.
 
 ### Paying (ADR-0009)
 - Order calls Payment with `X-Internal-Key`, the order's stored total and the idempotency key `order-<id>-attempt-<n>` (`n` = declined attempts + 1). A double click is a replay of the same attempt in Payment, never a second charge.
@@ -90,6 +93,7 @@ Flyway migrations:
 | `V4__order_payment.sql` | the payment states (the `CHECK` is replaced; old `CONFIRMED` rows become `PAID`), `failed_attempts`, `payment_id`, `payment_pending`, and `payment_events` (applied webhook event ids, one row each) |
 | `V5__checkout_idempotency.sql` | `idempotency_key` and `request_hash` on `orders` (null on old orders) and a unique constraint on (`customer_id`, `idempotency_key`) |
 | `V6__fulfilment.sql` | widens the status `CHECK` with `PROCESSING`, `SHIPPED` and `DELIVERED` (existing orders are unchanged), adds `refund_claimed` (default false) and an index on (`status`, `id`) for the admin list |
+| `V7__audit_log.sql` | the append-only `audit_log` table (actor, action, target, details, time) with indexes on time, action and actor; no foreign key to orders |
 
 ## Configuration (environment variables)
 | Variable | Meaning | Default |

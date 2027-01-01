@@ -44,9 +44,20 @@ class FlywayMigrationTest {
     @Test
     void allMigrationsAreApplied() {
         Integer applied = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('1', '2', '3', '4', '5', '6') AND success = 1",
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('1', '2', '3', '4', '5', '6', '7') AND success = 1",
                 Integer.class);
-        assertThat(applied).isEqualTo(6);
+        assertThat(applied).isEqualTo(7);
+    }
+
+    @Test
+    void theAuditLogTableExistsWithItsIndexes() {
+        Integer columns = jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns "
+                + "WHERE table_schema = DATABASE() AND table_name = 'audit_log'", Integer.class);
+        Integer indexes = jdbc.queryForObject("SELECT COUNT(DISTINCT index_name) FROM information_schema.statistics "
+                + "WHERE table_schema = DATABASE() AND table_name = 'audit_log' AND index_name LIKE 'ix_audit_log_%'",
+                Integer.class);
+        assertThat(columns).isEqualTo(7);
+        assertThat(indexes).isEqualTo(3);
     }
 
     @Test
