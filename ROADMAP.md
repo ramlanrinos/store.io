@@ -6,7 +6,7 @@ working MVP. Testing, security, CI and documentation apply to every milestone. A
 
 Status legend: ⬜ not started · 🟦 in progress · ✅ done
 
-**Current milestone: none in progress. M5 is done (v0.5.0); M6 starts only after the author approves.**
+**Current milestone: M6 — Admin area and polish (🟦 in progress). M5 is done (v0.5.0).**
 
 ---
 
@@ -63,14 +63,14 @@ Status legend: ⬜ not started · 🟦 in progress · ✅ done
 **Not yet:** real gateway (Stripe test mode may come later as an extra), admin-initiated refunds (M6). No real card data, ever.
 **Done when:** pay, fail, retry and refund all work, and sending the same payment request twice charges once.
 
-## M6 — Admin area and polish → MVP v1.0.0 ⬜
+## M6 — Admin area and polish → MVP v1.0.0 🟦
 **Goal:** the shop can be operated, and the UI is presentable on any device.
-- [ ] Admin dashboard (orders, revenue, low stock) · order processing and status updates
-- [ ] User management and account status · audit log of admin actions
+- [ ] Admin dashboard (orders, revenue, customers, low stock) built from per-service summaries · order processing (PROCESSING → SHIPPED → DELIVERED) and admin refunds
+- [ ] User management (lock and unlock) · audit log of admin actions, kept in each service
 - [ ] Light/dark theme · mobile-responsive layouts · error and empty states
 - [ ] Security review and threat model (`docs/SECURITY.md`)
 
-**Not yet:** backlog features.
+**Not yet:** backlog features, caching and load tests (M7).
 **Done when:** a full shop-to-admin demo works on desktop and phone, and the security checklist is reviewed.
 
 ## M7 — Reliability and scale → v1.1.0 ⬜
