@@ -119,5 +119,5 @@ Folders are created when a milestone first needs them, not all in advance.
 
 - API paths versioned (`/api/v1`); errors use RFC 7807 problem details; list endpoints always paginate.
 - Money is LKR, `DECIMAL` in MySQL, `BigDecimal` in Java, totals computed on the backend.
-- Order states (M4 onward): PENDING → CONFIRMED / CANCELLED; with payments (M5): PENDING_PAYMENT → PAID / FAILED → REFUNDED. Only listed transitions are allowed.
+- Order states (M5): PENDING (internal, before stock is reserved) → PENDING_PAYMENT → PAID / FAILED / CANCELLED; PAID → REFUNDED. `CONFIRMED` (M4) is retired. Only listed transitions are allowed (ADR-0009).
 - Detailed schemas (`DATABASE_DESIGN.md`), endpoint lists (`API_DESIGN.md`) and the threat model (`SECURITY.md`) are written in the milestone that builds them.
