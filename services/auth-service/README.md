@@ -19,6 +19,7 @@ Registration, login, JWTs and roles (real features arrive in M2).
 | GET | `/api/v1/admin/users` | **ADMIN only.** `200` a page of `{"id","email","role","status","createdAt"}`, newest first. Query: `role`, `status`, `page` (from 0), `size` (default 20, max 100) |
 | POST | `/api/v1/admin/users/{id}/lock` | **ADMIN only.** `200` the user with `status` `LOCKED`. `404` unknown id, `409` own account or another admin |
 | POST | `/api/v1/admin/users/{id}/unlock` | **ADMIN only.** `200` the user with `status` `ACTIVE`. `404` unknown id |
+| GET | `/api/v1/admin/audit` | **ADMIN only.** `200` a page of audit entries `{"id","actorId","action","targetType","targetId","details","createdAt"}`, newest first. Query: `action`, `actor`, `page`, `size` (max 100). Read only: there is no endpoint that writes, changes or deletes entries |
 
 ### Register
 ```bash
@@ -56,7 +57,23 @@ curl -s -X POST http://localhost:8080/api/v1/auth/login \
   is read from the verified token, never from the request.
 - **Known limit:** an access token issued before the lock keeps working until it expires (15 minutes at most).
   Checking a blocklist on every call is not worth it for this project. A test pins this behaviour.
-- The audit log of lock and unlock comes in the next task (#127).
+- Lock and unlock are written to the audit log (see below).
+
+### Audit log (M6, ADR-0010)
+- Table `audit_log` (V5): actor id, action (`USER_LOCKED`, `USER_UNLOCKED`), target type and id, details (the target's
+  email at that time), time. `id` is an auto-increment number, so entries have a real order inside this service.
+  There is no foreign key to `users`, so the log outlives a user.
+- **Same transaction:** `AuditLog.record` is `@Transactional(propagation = MANDATORY)`. It joins the transaction of
+  the lock or unlock, so the change and its entry are saved together or not at all. Called without a transaction it
+  fails instead of writing on its own.
+- **Only real changes are logged.** Repeating a lock or unlock that changes nothing, a refused action (409, 404, 403)
+  and the seeded first admin write no entry.
+- **The actor comes from the verified token**, never from the request.
+- **Append-only in the code:** the entity is Hibernate `@Immutable`, the repository is not a `JpaRepository` and has
+  only `save` and a read query, and the API has no write endpoint. Tests check all three.
+- **Known limit:** someone with direct access to the database can still edit rows. Triggers that block `UPDATE` and
+  `DELETE` would stop that too, but they need extra MySQL privileges when binary logging is on. It is on the list for
+  the security review.
 
 ### Refresh and logout
 ```bash
@@ -141,6 +158,8 @@ If `.env` already has `JWT_*=change-me` lines from `.env.example`, delete those 
 `token_hash` CHAR(64), `expires_at`, `created_at`, nullable `revoked_at`).
 `V4__user_status.sql` adds `users.status` (`ACTIVE` or `LOCKED`, default `ACTIVE`, CHECK constraint) and an index on
 `created_at` for the newest-first admin list.
+`V5__audit_log.sql` creates `audit_log` (auto-increment `id`, `actor_id`, `action`, `target_type`, `target_id`,
+`details`, `created_at`) with indexes on time, action and actor.
 
 ## Configuration (environment variables)
 | Variable | Meaning | Default |

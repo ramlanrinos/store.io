@@ -10,6 +10,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import io.store.auth.audit.AuditAction;
+import io.store.auth.audit.AuditLog;
 import io.store.auth.token.RefreshTokenRepository;
 import io.store.auth.user.AccountStatus;
 import io.store.auth.user.LockNotAllowedException;
@@ -23,15 +25,18 @@ import io.store.auth.user.UserRepository;
 public class UserAdminService {
 
     static final int MAX_PAGE_SIZE = 100;
+    private static final String TARGET_TYPE = "USER";
 
     private final UserRepository users;
     private final RefreshTokenRepository refreshTokens;
     private final Clock clock;
+    private final AuditLog audit;
 
-    public UserAdminService(UserRepository users, RefreshTokenRepository refreshTokens, Clock clock) {
+    public UserAdminService(UserRepository users, RefreshTokenRepository refreshTokens, Clock clock, AuditLog audit) {
         this.users = users;
         this.refreshTokens = refreshTokens;
         this.clock = clock;
+        this.audit = audit;
     }
 
     /** Newest first. A null role or status means "any". The page size is capped so one call cannot dump the table. */
@@ -43,7 +48,8 @@ public class UserAdminService {
     }
 
     /**
-     * Locks an account and revokes its refresh tokens in one transaction. Repeating it changes nothing.
+     * Locks an account and revokes its refresh tokens in one transaction. Repeating it changes nothing (and writes
+     * no audit entry). The entry is saved in the same transaction, so the lock and its record stand or fall together.
      * The actor id comes from the verified token. An admin cannot lock themselves or another admin.
      */
     @Transactional
@@ -55,16 +61,27 @@ public class UserAdminService {
         if (target.getRole() == Role.ADMIN) {
             throw new LockNotAllowedException("Admin accounts cannot be locked.");
         }
+        if (target.isLocked()) {
+            return target;
+        }
         target.setStatus(AccountStatus.LOCKED);
         users.saveAndFlush(target);
         refreshTokens.revokeAllForUser(target.getId(), Instant.now(clock));
+        audit.record(actorId, AuditAction.USER_LOCKED, TARGET_TYPE, target.getId().toString(),
+                "email=" + target.getEmail());
         return target;
     }
 
     @Transactional
-    public User unlock(UUID targetId) {
+    public User unlock(UUID actorId, UUID targetId) {
         User target = users.findById(targetId).orElseThrow(UserNotFoundException::new);
+        if (!target.isLocked()) {
+            return target;
+        }
         target.setStatus(AccountStatus.ACTIVE);
-        return users.saveAndFlush(target);
+        users.saveAndFlush(target);
+        audit.record(actorId, AuditAction.USER_UNLOCKED, TARGET_TYPE, target.getId().toString(),
+                "email=" + target.getEmail());
+        return target;
     }
 }
