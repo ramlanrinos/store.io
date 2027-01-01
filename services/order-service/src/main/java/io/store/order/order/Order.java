@@ -58,6 +58,14 @@ public class Order {
     @Column(name = "payment_pending", nullable = false)
     private boolean paymentPending;
 
+    /** The caller's Idempotency-Key for checkout (null on orders from before M5). Unique per customer. */
+    @Column(name = "idempotency_key", length = 64, updatable = false)
+    private String idempotencyKey;
+
+    /** SHA-256 of the checkout request (the delivery address), to tell a replay from a different request. */
+    @Column(name = "request_hash", length = 64, updatable = false)
+    private String requestHash;
+
     @Column(name = "shipping_name", nullable = false, length = 100)
     private String shippingName;
 
@@ -90,9 +98,11 @@ public class Order {
     }
 
     /** A new order that checkout has just started: PENDING, no lines yet, total 0.00. */
-    static Order pending(UUID customerId, ShippingAddress address) {
+    static Order pending(UUID customerId, ShippingAddress address, String idempotencyKey, String requestHash) {
         Order order = new Order();
         order.customerId = customerId;
+        order.idempotencyKey = idempotencyKey;
+        order.requestHash = requestHash;
         order.status = OrderStatus.PENDING;
         order.shippingName = address.name();
         order.shippingLine1 = address.line1();
@@ -133,6 +143,10 @@ public class Order {
 
     public int getFailedAttempts() {
         return failedAttempts;
+    }
+
+    public String getRequestHash() {
+        return requestHash;
     }
 
     public Long getPaymentId() {

@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
@@ -14,7 +15,10 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import io.store.order.client.DependencyUnavailableException;
 import io.store.order.client.InsufficientStockException;
 import io.store.order.client.PaymentRejectedException;
+import io.store.order.order.CheckoutFailedException;
+import io.store.order.order.CheckoutInProgressException;
 import io.store.order.order.EmptyCartException;
+import io.store.order.order.IdempotencyKeyReusedException;
 import io.store.order.order.OrderNotCancellableException;
 import io.store.order.order.OrderNotFoundException;
 import io.store.order.order.OrderNotPayableException;
@@ -84,6 +88,36 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleNotCancellable(OrderNotCancellableException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         problem.setTitle("Order cannot be cancelled");
+        return problem;
+    }
+
+    /** The Idempotency-Key header is required on checkout. */
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ProblemDetail handleMissingHeader(MissingRequestHeaderException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                "The " + ex.getHeaderName() + " header is required.");
+        problem.setTitle("Missing header");
+        return problem;
+    }
+
+    @ExceptionHandler(IdempotencyKeyReusedException.class)
+    public ProblemDetail handleKeyReused(IdempotencyKeyReusedException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        problem.setTitle("Idempotency key reused");
+        return problem;
+    }
+
+    @ExceptionHandler(CheckoutInProgressException.class)
+    public ProblemDetail handleCheckoutInProgress(CheckoutInProgressException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Checkout in progress");
+        return problem;
+    }
+
+    @ExceptionHandler(CheckoutFailedException.class)
+    public ProblemDetail handleCheckoutFailed(CheckoutFailedException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Checkout already failed");
         return problem;
     }
 

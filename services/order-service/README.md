@@ -18,13 +18,21 @@ The customer is the user id in the access token (`sub`), never an id from the re
 
 | Method | Path | Does | Success |
 |---|---|---|---|
-| POST | `/api/v1/orders` | check out: body `{"shipping": {"name", "line1", "line2" (optional), "city", "phone"}}`. The items come from the cart | 201 with the order, `PENDING_PAYMENT` (stock reserved, nothing paid) |
+| POST | `/api/v1/orders` | check out: header `Idempotency-Key` (required, see below), body `{"shipping": {"name", "line1", "line2" (optional), "city", "phone"}}`. The items come from the cart | 201 with the order, `PENDING_PAYMENT` (stock reserved, nothing paid); 200 for a replay |
 | GET | `/api/v1/orders?page=0&size=20` | my orders, newest first (`size` 1 to 50) | 200 page: `content` (`id`, `status`, `total`, `createdAt`), `page`, `size`, `totalElements`, `totalPages` |
 | GET | `/api/v1/orders/{id}` | one order: `status`, `total`, `shipping`, `items` (`productId`, `name`, `unitPrice`, `quantity`, `lineTotal`) | 200, or 404 |
 | POST | `/api/v1/orders/{id}/pay` | one payment attempt: body `{"scenario": "SUCCESS" \| "DECLINED" \| "DELAYED"}`. The amount is the order's own total | 200 with the order, 404, 409, or 503 |
 | POST | `/api/v1/orders/{id}/cancel` | cancel my own order. Unpaid: stock goes back. `PAID`: refunded first, then stock goes back | 200 with the order, 404, 409, or 503 |
 
 The order also shows `failedAttempts` (declined attempts so far), `paymentPending` (an attempt is still running) and `paymentId` (the live payment: pending, paid or refunded; `null` before any, and after declines only), which the page uses to load the transactions from Payment.
+
+### Idempotent checkout (ADR-0009)
+The same customer and `Idempotency-Key` (8 to 64 characters: letters, digits, `-`, `_`; a UUID is fine) can only ever create one order. Keys belong to the customer, so two customers may use the same key. The key is looked up before the cart is read:
+- same key and same address: the stored order is returned with `200`; nothing is reserved again, and it works even after the cart was emptied;
+- same key, different address: `422` (the address is what makes a request "the same");
+- same key while the first request still runs, or was cut off midway: `409` "Checkout in progress", retry with the same key (a checkout that crashed midway stays in progress until the clean-up of #97);
+- same key after a failed checkout (stock short, a service down): `409` "Checkout already failed", start again with a new key;
+- no key, or a malformed one: `400`.
 
 Statuses: `PENDING` (checkout is running, internal), `PENDING_PAYMENT`, `PAID`, `FAILED`, `CANCELLED`, `REFUNDED`. Only these moves exist (one table in `OrderStatus`): `PENDING` to `PENDING_PAYMENT` or `CANCELLED`; `PENDING_PAYMENT` to `PAID`, `FAILED` or `CANCELLED`; `PAID` to `REFUNDED`.
 
@@ -45,7 +53,7 @@ A wrong signature, a missing header or a timestamp more than 5 minutes away (old
 
 What the answers mean:
 - `400`: the address is invalid, or the cart is empty (no order is stored).
-- `409` on checkout: not enough stock. The problem has an `errors` list with one entry per short product (`productId`, `requested`, `available`, `reason`). Nothing is reserved, and the attempt is stored as a `CANCELLED` order with no lines.
+- `409` on checkout: not enough stock, or an `Idempotency-Key` problem (see above). The problem has an `errors` list with one entry per short product (`productId`, `requested`, `available`, `reason`). Nothing is reserved, and the attempt is stored as a `CANCELLED` order with no lines.
 - `409` on pay: the order is not `PENDING_PAYMENT`, an attempt is already running, or Payment refused the attempt.
 - `409` on cancel: the order cannot be cancelled now (already cancelled, failed or refunded, or an attempt is still running).
 - `404`: no such order, or it is someone else's (the two look the same).
@@ -65,6 +73,7 @@ Flyway migrations:
 | `V2__orders.sql` | `orders` (numeric id, customer id as a UUID, status with a `CHECK`, total, delivery address, timestamps). The id is a number because Catalog's reservation is keyed by it |
 | `V3__order_items.sql` | `order_items` (product id, name and unit price snapshot, quantity), a foreign key to `orders`, one line per product, and `CHECK`s for price and quantity |
 | `V4__order_payment.sql` | the payment states (the `CHECK` is replaced; old `CONFIRMED` rows become `PAID`), `failed_attempts`, `payment_id`, `payment_pending`, and `payment_events` (applied webhook event ids, one row each) |
+| `V5__checkout_idempotency.sql` | `idempotency_key` and `request_hash` on `orders` (null on old orders) and a unique constraint on (`customer_id`, `idempotency_key`) |
 
 ## Configuration (environment variables)
 | Variable | Meaning | Default |

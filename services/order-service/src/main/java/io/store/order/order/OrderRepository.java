@@ -24,6 +24,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     Optional<Order> findByIdAndCustomerId(Long id, UUID customerId);
 
+    /** The order that this customer's checkout key created, with its lines, if there is one. */
+    @EntityGraph(attributePaths = "items")
+    Optional<Order> findWithItemsByCustomerIdAndIdempotencyKey(UUID customerId, String idempotencyKey);
+
     /**
      * Changes the status only if it still is {@code from}. The check and the change are one SQL statement, so two
      * requests at the same moment cannot both win. Returns 1 if this call changed it, 0 if not.

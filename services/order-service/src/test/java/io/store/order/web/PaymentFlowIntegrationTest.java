@@ -611,6 +611,7 @@ class PaymentFlowIntegrationTest {
 
     private ResultActions checkout() throws Exception {
         return mockMvc.perform(post(ORDERS).header(HttpHeaders.AUTHORIZATION, token)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON).content(ADDRESS));
     }
 
