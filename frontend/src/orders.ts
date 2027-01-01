@@ -53,9 +53,27 @@ export interface ShippingForm {
 }
 export type ShippingField = keyof ShippingForm;
 
-export const placeOrder = (form: ShippingForm) =>
+// A random key for one checkout attempt (8 to 64 characters of letters, digits, - and _, as Order requires).
+// crypto.randomUUID only exists on secure pages (https or localhost), so there is a fallback.
+export function newIdempotencyKey(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// The same key sent twice never creates two orders (Order replays the first one). So the key must survive when we do
+// not know how an attempt ended (no answer, a gateway error, "still in progress"), and must be replaced once the
+// server gave a final answer (an order, a stock problem, a validation error, "failed"): the next try is a new one.
+export function keyIsSpent(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return false; // no answer at all: the order may exist
+  if (err.status === 409 && err.problem.title === "Checkout in progress") return false;
+  return (err.status >= 400 && err.status < 500) || err.status === 503;
+}
+
+export const placeOrder = (form: ShippingForm, idempotencyKey: string) =>
   api<Order>("/bff/orders", {
     method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
     body: {
       shipping: {
         name: form.name.trim(),
@@ -170,6 +188,20 @@ export function describeOrderError(err: unknown): string {
     return err.message;
   }
   return "Could not reach the server. Please try again later.";
+}
+
+// The message for a failed checkout. Most answers are the same as for other order calls.
+export function describeCheckoutError(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 409 && err.problem.title === "Checkout in progress") {
+      return "Your order is still being placed. Wait a moment, then press Place order again.";
+    }
+    if (err.status === 409 && err.problem.title === "Checkout already failed") {
+      return "The earlier attempt did not go through. Press Place order to try again.";
+    }
+    if (err.status === 422) return "Your details changed after the first try. Please check them and press Place order again.";
+  }
+  return describeOrderError(err);
 }
 
 const dateFormat = new Intl.DateTimeFormat("en-LK", { dateStyle: "medium", timeStyle: "short" });

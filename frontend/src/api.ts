@@ -19,14 +19,14 @@ export class ApiError extends Error {
 // `signal` lets a caller cancel a request that is no longer needed (for example the user changed the filter).
 export async function api<T = unknown>(
   path: string,
-  init: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; signal?: AbortSignal } = {},
+  init: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; signal?: AbortSignal; headers?: Record<string, string> } = {},
 ): Promise<T> {
   const method = init.method ?? "GET";
   const writes = method !== "GET";
   const res = await fetch(path, {
     method,
     credentials: "same-origin",
-    headers: writes ? { "Content-Type": "application/json" } : undefined,
+    headers: writes || init.headers ? { ...(writes ? { "Content-Type": "application/json" } : {}), ...init.headers } : undefined,
     body: writes ? JSON.stringify(init.body ?? {}) : undefined,
     signal: init.signal,
   });

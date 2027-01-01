@@ -5,7 +5,8 @@ import { useCart } from "../cart/CartContext";
 import { describeCartError } from "../cart";
 import { formatPrice } from "../catalog";
 import {
-  backendFieldErrors, describeOrderError, describeShortItem, fieldLabel, placeOrder, shortItems, validateShipping,
+  backendFieldErrors, describeCheckoutError, describeShortItem, fieldLabel, keyIsSpent, newIdempotencyKey, placeOrder,
+  shortItems, validateShipping,
   type ShippingField, type ShippingForm, type ShortItem,
 } from "../orders";
 
@@ -29,6 +30,9 @@ export default function CheckoutPage() {
   // Set at once on the first click. State would be too slow: a quick double click can fire twice before React
   // re-renders the disabled button.
   const submitting = useRef(false);
+  // One key per checkout attempt. Order creates at most one order for a key, so a retry after "no answer" is safe.
+  // It is replaced when the server gave a final answer, because the next try is a new attempt.
+  const idempotencyKey = useRef(newIdempotencyKey());
 
   // The cart holds live data, so every visit asks again.
   useEffect(() => {
@@ -86,10 +90,11 @@ export default function CheckoutPage() {
     }
     setBusy(true);
     try {
-      const order = await placeOrder(form);
+      const order = await placeOrder(form, idempotencyKey.current);
       void reload(); // the backend emptied the cart: the header count must follow
       navigate(`/orders/${order.id}/pay`, { replace: true }); // next step: pay for it
     } catch (err) {
+      if (keyIsSpent(err)) idempotencyKey.current = newIdempotencyKey();
       const short = shortItems(err);
       if (short) {
         setShortages(short);
@@ -97,7 +102,7 @@ export default function CheckoutPage() {
       } else {
         const fromBackend = backendFieldErrors(err);
         setFieldErrors(fromBackend);
-        setMessage(Object.keys(fromBackend).length > 0 ? "Please correct the highlighted fields." : describeOrderError(err));
+        setMessage(Object.keys(fromBackend).length > 0 ? "Please correct the highlighted fields." : describeCheckoutError(err));
       }
       submitting.current = false;
       setBusy(false);
