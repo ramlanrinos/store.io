@@ -1,11 +1,9 @@
+import { lazy, Suspense } from "react";
 import { Link, Outlet, Route, Routes, useNavigate } from "react-router";
-import { AdminProductEditPage, AdminProductNewPage } from "./admin/AdminProductFormPage";
-import AdminProductsPage from "./admin/AdminProductsPage";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { RequireRole, VisitorsOnly } from "./auth/guards";
 import { CartProvider, useCart } from "./cart/CartContext";
 import StatusPage from "./StatusPage";
-import AdminHome from "./pages/AdminHome";
 import CheckoutPage from "./pages/CheckoutPage";
 import OrderConfirmationPage from "./pages/OrderConfirmationPage";
 import PaymentPage from "./pages/PaymentPage";
@@ -16,6 +14,9 @@ import LoginPage from "./pages/LoginPage";
 import ProductDetailPage from "./pages/ProductDetailPage";
 import ProductListPage from "./pages/ProductListPage";
 import RegisterPage from "./pages/RegisterPage";
+
+// The admin area is its own chunk: customers and visitors never download it.
+const AdminRoutes = lazy(() => import("./admin/AdminRoutes"));
 
 function Header() {
   const { user, logout } = useAuth();
@@ -78,19 +79,21 @@ export default function App() {
               <Route path="/orders/:id/pay" element={<PaymentPage />} />
               <Route path="/orders/:id/confirmation" element={<OrderConfirmationPage />} />
               </Route>
-              {/* Admin product management: wide pages, admin only (the BFF and Catalog enforce the role again). */}
+              {/* The admin area: one lazy chunk with its own layout, admin only (the BFF and the services enforce the role again). */}
               <Route element={<RequireRole role="ADMIN" />}>
-                <Route path="/admin/products" element={<AdminProductsPage />} />
-                <Route path="/admin/products/new" element={<AdminProductNewPage />} />
-                <Route path="/admin/products/:id/edit" element={<AdminProductEditPage />} />
+                <Route
+                  path="/admin/*"
+                  element={
+                    <Suspense fallback={<p>Loading…</p>}>
+                      <AdminRoutes />
+                    </Suspense>
+                  }
+                />
               </Route>
               <Route element={<Narrow />}>
                 <Route element={<VisitorsOnly />}>
                   <Route path="/login" element={<LoginPage />} />
                   <Route path="/register" element={<RegisterPage />} />
-                </Route>
-                <Route element={<RequireRole role="ADMIN" />}>
-                  <Route path="/admin" element={<AdminHome />} />
                 </Route>
                 <Route path="/status" element={<StatusPage />} />
                 <Route path="*" element={<p>Page not found.</p>} />

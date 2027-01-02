@@ -14,7 +14,9 @@ Routing uses `react-router`. A visitor, a customer and an admin see different pa
 | `/login`, `/register` | visitors | forms; a signed-in user is sent to their home page |
 | `/` | everyone | storefront: product list with search, filters, sort and paging |
 | `/products/{id}` | everyone | product detail |
-| `/admin` | ADMIN | admin home: link to product management and a "Check admin API" button |
+| `/admin` | ADMIN | admin dashboard (order counts per status, revenue, customers, low-stock count; period selector) |
+| `/admin/low-stock` | ADMIN | active products with 5 or fewer items left, each with a link to its edit page |
+| `/admin/orders`, `/admin/users`, `/admin/audit` | ADMIN | "coming soon" placeholders until their pages are built |
 | `/admin/products` | ADMIN | all products including inactive; search, category and status filters, paging; Delete (asks first) and Restore |
 | `/admin/products/new`, `/admin/products/{id}/edit` | ADMIN | one form for adding and editing a product |
 | `/cart` | CUSTOMER | the cart: change quantity, remove, line totals and the total |
@@ -24,6 +26,18 @@ Routing uses `react-router`. A visitor, a customer and an admin see different pa
 | `/orders` | CUSTOMER | my orders, newest first, paged (`?page=`) |
 | `/orders/:id` | CUSTOMER | one order with its payment state and payment history; "Pay now" while unpaid, "Cancel order" while unpaid, "Refund order" once paid (both ask first) |
 | `/status` | everyone | system status |
+
+**Admin area (M6).** Everything under `/admin` is one lazily loaded chunk (`src/admin/AdminRoutes.tsx`, loaded with
+`React.lazy` and `Suspense` in `App.tsx`), so visitors and customers never download it. It has its own layout: a
+navigation (Dashboard, Orders, Users, Products, Audit log) and the admin's role with the first 8 characters of the
+account id (the email is not known to the browser yet). The dashboard calls `/bff/admin/dashboard` once. Every number
+is sent by the backend and only formatted here: revenue (gross, refunded, net), order counts per status and customer
+counts are never added up or subtracted in the browser. A part the BFF marks `UNAVAILABLE` shows "This part is not
+available right now" in its own box while the others still show; a failed call shows an error with "Try again". The
+low-stock box shows the count and links to `/admin/low-stock`, which lists the products (`/bff/admin/low-stock`). The
+role redirect is a convenience only: the BFF and the services enforce the role. `npm run build` ends with
+`scripts/check-admin-chunk.mjs`, which fails if the admin code is not in its own file or if `index.html` loads that file
+up front.
 
 The storefront is public: visitors, customers and admins all browse at `/`. The whole search lives in the URL
 (`/?q=mouse&categoryId=1&minPrice=100&sort=price,asc&page=2`), so back, forward, refresh and shared links work. The

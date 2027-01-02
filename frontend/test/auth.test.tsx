@@ -63,7 +63,7 @@ describe("role redirect after login", () => {
     open("/login");
     await fill("a@x.com", "secret-pass-1");
     submit("Log in");
-    expect(await screen.findByRole("heading", { name: "Admin" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
   });
 
   it("shows an error and stays on the login page after a wrong password", async () => {
@@ -186,10 +186,4 @@ describe("logout and requests", () => {
     expect(logout.body).toEqual({});
   });
 
-  it("lets an admin call the admin API from the admin page", async () => {
-    session = { id: "admin", role: "ADMIN" };
-    open("/admin");
-    fireEvent.click(await screen.findByRole("button", { name: "Check admin API" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Admin API answered: ok");
-  });
 });

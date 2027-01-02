@@ -80,7 +80,7 @@ describe("access", () => {
 
   it("gives an admin a link to the admin area and to product management", async () => {
     open("/admin");
-    expect(await screen.findByRole("link", { name: "Manage products" })).toHaveAttribute("href", "/admin/products");
+    expect(await screen.findByRole("link", { name: "Products" })).toHaveAttribute("href", "/admin/products");
     expect(screen.getByRole("link", { name: "Admin area" })).toHaveAttribute("href", "/admin");
   });
 });

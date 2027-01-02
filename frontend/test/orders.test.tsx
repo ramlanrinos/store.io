@@ -453,6 +453,7 @@ describe("order history", () => {
     ordersGet = () => new Promise<Response>((resolve) => { finish = () => resolve(json({ content: [], page: 0, size: 10, totalElements: 0, totalPages: 0 })); });
     open("/orders");
     expect(await screen.findByText("Loading your orders…")).toBeInTheDocument();
+    await waitFor(() => expect(finish).toBeTypeOf("function")); // the request has been made
     await act(async () => finish());
     expect(await screen.findByText("You have not placed any orders yet.")).toBeInTheDocument();
   });
