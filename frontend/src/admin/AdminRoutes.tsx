@@ -1,0 +1,27 @@
+import { Route, Routes } from "react-router";
+import AdminDashboard from "./AdminDashboard";
+import AdminLayout from "./AdminLayout";
+import { AdminProductEditPage, AdminProductNewPage } from "./AdminProductFormPage";
+import AdminProductsPage from "./AdminProductsPage";
+import ComingSoon from "./ComingSoon";
+import LowStockPage from "./LowStockPage";
+
+// The whole admin area in one module. App loads this file with React.lazy, so it is a separate chunk that only
+// admins download. The role guard is in App (a convenience); the BFF and the services enforce the role.
+export default function AdminRoutes() {
+  return (
+    <Routes>
+      <Route element={<AdminLayout />}>
+        <Route index element={<AdminDashboard />} />
+        <Route path="orders" element={<ComingSoon title="Orders" />} />
+        <Route path="users" element={<ComingSoon title="Users" />} />
+        <Route path="audit" element={<ComingSoon title="Audit log" />} />
+        <Route path="low-stock" element={<LowStockPage />} />
+        <Route path="products" element={<AdminProductsPage />} />
+        <Route path="products/new" element={<AdminProductNewPage />} />
+        <Route path="products/:id/edit" element={<AdminProductEditPage />} />
+        <Route path="*" element={<p>Page not found.</p>} />
+      </Route>
+    </Routes>
+  );
+}

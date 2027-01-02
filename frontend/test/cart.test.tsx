@@ -148,6 +148,7 @@ describe("cart page", () => {
     cartGet = () => new Promise((resolve) => { release = () => resolve(json(cartJson())); });
     open("/cart");
     expect(await screen.findByText("Loading your cart…")).toBeInTheDocument();
+    await waitFor(() => expect(release).toBeTypeOf("function")); // the request has been made
     release();
     expect(await screen.findByText("Your cart is empty.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Browse products" })).toHaveAttribute("href", "/");
