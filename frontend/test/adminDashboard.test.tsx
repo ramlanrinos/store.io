@@ -79,7 +79,7 @@ describe("admin layout", () => {
     expect(within(screen.getByRole("navigation", { name: "Admin" })).getByRole("link", { name: "Products" })).toHaveAttribute("aria-current", "page");
   });
 
-  it.each([["orders", "Orders"], ["users", "Users"], ["audit", "Audit log"]])("gives /admin/%s a placeholder page", async (path, title) => {
+  it.each([["users", "Users"], ["audit", "Audit log"]])("gives /admin/%s a placeholder page", async (path, title) => {
     open(`/admin/${path}`);
     expect(await screen.findByRole("heading", { name: title, level: 2 })).toBeInTheDocument();
     expect(screen.getByText("This page is coming soon.")).toBeInTheDocument();

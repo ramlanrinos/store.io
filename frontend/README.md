@@ -16,7 +16,9 @@ Routing uses `react-router`. A visitor, a customer and an admin see different pa
 | `/products/{id}` | everyone | product detail |
 | `/admin` | ADMIN | admin dashboard (order counts per status, revenue, customers, low-stock count; period selector) |
 | `/admin/low-stock` | ADMIN | active products with 5 or fewer items left, each with a link to its edit page |
-| `/admin/orders`, `/admin/users`, `/admin/audit` | ADMIN | "coming soon" placeholders until their pages are built |
+| `/admin/orders` | ADMIN | all orders, newest first; status and customer-id filters and paging (kept in the URL) |
+| `/admin/orders/{id}` | ADMIN | one order as Order sends it, with the valid next step, "Refund order" (asks first) and a link to the customer's orders |
+| `/admin/users`, `/admin/audit` | ADMIN | "coming soon" placeholders until their pages are built |
 | `/admin/products` | ADMIN | all products including inactive; search, category and status filters, paging; Delete (asks first) and Restore |
 | `/admin/products/new`, `/admin/products/{id}/edit` | ADMIN | one form for adding and editing a product |
 | `/cart` | CUSTOMER | the cart: change quantity, remove, line totals and the total |
@@ -38,6 +40,15 @@ low-stock box shows the count and links to `/admin/low-stock`, which lists the p
 role redirect is a convenience only: the BFF and the services enforce the role. `npm run build` ends with
 `scripts/check-admin-chunk.mjs`, which fails if the admin code is not in its own file or if `index.html` loads that file
 up front.
+
+**Admin orders.** The list and the detail call `/bff/admin/orders*`. The detail shows the order exactly as Order sends it
+(totals and line totals are never added up here), the customer, and the live payment id. Each status gets only the
+button for its valid next step: `PAID` "Start processing", `PROCESSING` "Mark as shipped", `SHIPPED` "Mark as delivered".
+"Refund order" is offered for `PAID` and `PROCESSING` only, and asks for confirmation first. While Order reports a refund
+in progress the move buttons are hidden. The buttons are a convenience: Order checks every move and answers `409` to a
+wrong one. On a `409` (for example another admin moved the order first) the page shows Order's own message and loads the
+order again, so the buttons match what Order holds. After a successful action the page shows the order Order sent back.
+The payment's transaction list is not shown: Payment lets only the customer read it (a later task).
 
 The storefront is public: visitors, customers and admins all browse at `/`. The whole search lives in the URL
 (`/?q=mouse&categoryId=1&minPrice=100&sort=price,asc&page=2`), so back, forward, refresh and shared links work. The
