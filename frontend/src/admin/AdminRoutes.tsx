@@ -1,11 +1,12 @@
 import { Route, Routes } from "react-router";
 import AdminDashboard from "./AdminDashboard";
+import AdminAuditPage from "./AdminAuditPage";
 import AdminLayout from "./AdminLayout";
 import AdminOrderDetailPage from "./AdminOrderDetailPage";
 import AdminOrdersPage from "./AdminOrdersPage";
 import { AdminProductEditPage, AdminProductNewPage } from "./AdminProductFormPage";
 import AdminProductsPage from "./AdminProductsPage";
-import ComingSoon from "./ComingSoon";
+import AdminUsersPage from "./AdminUsersPage";
 import LowStockPage from "./LowStockPage";
 
 // The whole admin area in one module. App loads this file with React.lazy, so it is a separate chunk that only
@@ -17,8 +18,8 @@ export default function AdminRoutes() {
         <Route index element={<AdminDashboard />} />
         <Route path="orders" element={<AdminOrdersPage />} />
         <Route path="orders/:id" element={<AdminOrderDetailPage />} />
-        <Route path="users" element={<ComingSoon title="Users" />} />
-        <Route path="audit" element={<ComingSoon title="Audit log" />} />
+        <Route path="users" element={<AdminUsersPage />} />
+        <Route path="audit" element={<AdminAuditPage />} />
         <Route path="low-stock" element={<LowStockPage />} />
         <Route path="products" element={<AdminProductsPage />} />
         <Route path="products/new" element={<AdminProductNewPage />} />

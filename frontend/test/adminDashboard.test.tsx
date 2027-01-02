@@ -79,12 +79,6 @@ describe("admin layout", () => {
     expect(within(screen.getByRole("navigation", { name: "Admin" })).getByRole("link", { name: "Products" })).toHaveAttribute("aria-current", "page");
   });
 
-  it.each([["users", "Users"], ["audit", "Audit log"]])("gives /admin/%s a placeholder page", async (path, title) => {
-    open(`/admin/${path}`);
-    expect(await screen.findByRole("heading", { name: title, level: 2 })).toBeInTheDocument();
-    expect(screen.getByText("This page is coming soon.")).toBeInTheDocument();
-  });
-
   it("answers an unknown admin path with a message inside the layout", async () => {
     open("/admin/nope");
     expect(await screen.findByText("Page not found.")).toBeInTheDocument();

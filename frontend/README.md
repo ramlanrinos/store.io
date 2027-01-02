@@ -18,7 +18,8 @@ Routing uses `react-router`. A visitor, a customer and an admin see different pa
 | `/admin/low-stock` | ADMIN | active products with 5 or fewer items left, each with a link to its edit page |
 | `/admin/orders` | ADMIN | all orders, newest first; status and customer-id filters and paging (kept in the URL) |
 | `/admin/orders/{id}` | ADMIN | one order as Order sends it, with the valid next step, "Refund order" (asks first) and a link to the customer's orders |
-| `/admin/users`, `/admin/audit` | ADMIN | "coming soon" placeholders until their pages are built |
+| `/admin/users` | ADMIN | all accounts, newest first; role and status filters and paging (in the URL); Lock and Unlock, each after a confirmation |
+| `/admin/audit` | ADMIN | the merged audit log (Auth, Order, Catalog), newest first; service, action and actor filters; read-only |
 | `/admin/products` | ADMIN | all products including inactive; search, category and status filters, paging; Delete (asks first) and Restore |
 | `/admin/products/new`, `/admin/products/{id}/edit` | ADMIN | one form for adding and editing a product |
 | `/cart` | CUSTOMER | the cart: change quantity, remove, line totals and the total |
@@ -49,6 +50,16 @@ in progress the move buttons are hidden. The buttons are a convenience: Order ch
 wrong one. On a `409` (for example another admin moved the order first) the page shows Order's own message and loads the
 order again, so the buttons match what Order holds. After a successful action the page shows the order Order sent back.
 The payment's transaction list is not shown: Payment lets only the customer read it (a later task).
+
+**Admin users and audit log.** The users page calls `/bff/admin/users*` (Auth pages its lists as `items` and
+`totalItems`). A Lock button is drawn only for an active customer that is not the signed-in admin; admin rows and the
+admin's own row have none, and Unlock is drawn for any locked account. Both ask first. Auth decides who may be locked: a
+`409` shows Auth's own message, and the list is reloaded after every action. The audit page calls `/bff/admin/audit`
+(the BFF merges the three logs). Each row has the time, service, actor (first 8 characters of the id, click to filter by
+that actor), action, target and details. The action filter lists the actions of the chosen service. The page is
+read-only: the log is append-only, so it has no edit or delete control. The BFF reaches only the newest 100 entries of
+each log, so paging stops there (`(page + 1) * 20 <= 100`), and a log the BFF could not read is named in a notice so the
+list is never silently incomplete.
 
 The storefront is public: visitors, customers and admins all browse at `/`. The whole search lives in the URL
 (`/?q=mouse&categoryId=1&minPrice=100&sort=price,asc&page=2`), so back, forward, refresh and shared links work. The
