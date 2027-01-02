@@ -1,6 +1,8 @@
 import { Route, Routes } from "react-router";
 import AdminDashboard from "./AdminDashboard";
 import AdminLayout from "./AdminLayout";
+import AdminOrderDetailPage from "./AdminOrderDetailPage";
+import AdminOrdersPage from "./AdminOrdersPage";
 import { AdminProductEditPage, AdminProductNewPage } from "./AdminProductFormPage";
 import AdminProductsPage from "./AdminProductsPage";
 import ComingSoon from "./ComingSoon";
@@ -13,7 +15,8 @@ export default function AdminRoutes() {
     <Routes>
       <Route element={<AdminLayout />}>
         <Route index element={<AdminDashboard />} />
-        <Route path="orders" element={<ComingSoon title="Orders" />} />
+        <Route path="orders" element={<AdminOrdersPage />} />
+        <Route path="orders/:id" element={<AdminOrderDetailPage />} />
         <Route path="users" element={<ComingSoon title="Users" />} />
         <Route path="audit" element={<ComingSoon title="Audit log" />} />
         <Route path="low-stock" element={<LowStockPage />} />
