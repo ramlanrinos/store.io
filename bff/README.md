@@ -27,6 +27,15 @@ The Node.js backend-for-frontend (see ADR-0002). It is the only backend the brow
 | PUT | `/bff/admin/products/{id}` | ADMIN. Replace the editable fields. |
 | DELETE | `/bff/admin/products/{id}` | ADMIN. Soft delete (`204`). |
 | POST | `/bff/admin/products/{id}/restore` | ADMIN. Undo a soft delete. Send `{}` as the body (the CSRF guard needs JSON). |
+| GET | `/bff/admin/users` | ADMIN. Auth's user list. Forwards only `role`, `status`, `page`, `size`. |
+| POST | `/bff/admin/users/{id}/lock` | ADMIN. Lock an account (Auth decides who may be locked). `{id}` must be a UUID. Send `{}` as the body. |
+| POST | `/bff/admin/users/{id}/unlock` | ADMIN. Unlock an account. Send `{}` as the body. |
+| GET | `/bff/admin/orders` | ADMIN. All orders, newest first. Forwards only `status`, `customerId`, `page`, `size`. |
+| GET | `/bff/admin/orders/{id}` | ADMIN. One order, any customer. |
+| POST | `/bff/admin/orders/{id}/process` | ADMIN. `PAID` to `PROCESSING`. Same for `/ship` (to `SHIPPED`), `/deliver` (to `DELIVERED`) and `/refund`. Send `{}` as the body; nothing from it is forwarded. Order's `404`, `409` and `503` pass through. |
+| GET | `/bff/admin/low-stock` | ADMIN. Active products at or under a stock threshold. Forwards only `threshold`, `page`, `size`. |
+| GET | `/bff/admin/dashboard` | ADMIN. One answer from three services (see below). Forwards only `period` (to Order) and `threshold` (to Catalog). |
+| GET | `/bff/admin/audit` | ADMIN. The three audit logs merged by time (see below). Accepts `service`, `actor`, `action`, `page`, `size`. |
 | GET | `/bff/cart` | CUSTOMER. The cart with names, prices, stock and totals (Cart's `GET /api/v1/cart`). |
 | POST | `/bff/cart/items` | CUSTOMER. Add a product: `{"productId", "quantity"}`. Body is forwarded as is. |
 | PUT | `/bff/cart/items/{productId}` | CUSTOMER. Set the quantity: `{"quantity"}`. |
@@ -45,6 +54,21 @@ its `400` and `404` problem details) come back unchanged. Public reads send no t
 session, then send the session's access token to Catalog, which checks the role again. A product `{id}` must be digits
 only (otherwise `404`), and a repeated query parameter is ignored. If Catalog is down or slow, the answer is `502`
 problem details ("Catalog service unavailable").
+
+**Admin routes that combine services.** The dashboard asks Order (`/admin/orders/summary`), Auth (`/admin/users/summary`)
+and Catalog (`/admin/products/low-stock`, one row, only the total is used) at the same time, each with a 2 second
+timeout. The answer is `{"orders", "customers", "lowStock"}`, each `{"status":"OK","data":...}` or
+`{"status":"UNAVAILABLE"}`. A service that is unreachable, slow, answers 5xx, or refuses the token only marks its own part
+unavailable; the answer is still `200`. A `400` from a service (for example a bad `period`) is a caller mistake and is
+relayed as it is. The BFF computes nothing: what counts as revenue or a customer is decided by the services.
+
+The audit route asks each service for its newest `(page+1)*size` entries, merges them newest first (ties: auth, order,
+catalog, then higher id), adds `"service"` to each entry and returns the requested page as `{"items","page","size","services"}`.
+`services` shows `OK`, `UNAVAILABLE` or `SKIPPED` per log, so an outage is visible instead of silently hiding entries.
+Only the newest 100 entries per log can be reached: `(page+1)*size` must be at most 100 (else `400`), and `size` is at
+most 50. `actor` must be a user id and `action` capital letters and underscores (else `400`). A service that answers
+`400` for an action it does not know counts as "no entries"; if every service does, the answer is `400`. Auth pages its
+lists as `items` and Order and Catalog as `content`; the BFF reads both.
 
 The cart and order routes only forward as well. They need a session with the CUSTOMER role (`401` without a session,
 `403` for an admin) and send the session's access token to Cart or Order, which check it again. The customer is the
