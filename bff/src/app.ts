@@ -1,6 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import { AuthClient, UpstreamError } from "./authClient.js";
-import { CartClient, CatalogClient, OrderClient, PaymentClient } from "./catalogClient.js";
+import { AuthAdminClient, CartClient, CatalogClient, OrderClient, PaymentClient } from "./catalogClient.js";
 import type { Config } from "./config.js";
 import { csrfGuard } from "./middleware/csrf.js";
 import { requireSession } from "./middleware/session.js";
@@ -23,6 +23,7 @@ export function createApp(config: Config, deps: Deps = {}) {
   const now = deps.now ?? Date.now;
   const store = deps.store ?? new SessionStore(config.sessionIdleMs, config.sessionAbsoluteMs, now);
   const auth = new AuthClient(config);
+  const authAdmin = new AuthAdminClient(config);
   const catalog = new CatalogClient(config);
   const cart = new CartClient(config);
   const orders = new OrderClient(config);
@@ -52,7 +53,7 @@ export function createApp(config: Config, deps: Deps = {}) {
   }
   app.use(guarded, csrfGuard(config), express.json({ limit: "10kb" }));
   app.use("/bff/auth", authRoutes(config, store, auth, session, now));
-  app.use("/bff/admin", adminRoutes(auth, catalog, session));
+  app.use("/bff/admin", adminRoutes({ config, auth, authAdmin, catalog, orders }, session));
   app.use("/bff/cart", cartRoutes(cart, session));
   app.use("/bff/orders", orderRoutes(orders, session));
   app.use("/bff/payments", paymentRoutes(payments, session));

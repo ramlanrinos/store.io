@@ -23,3 +23,12 @@ export function requireNumericId(req: Request, res: Response, next: NextFunction
   if (!/^\d{1,18}$/.test(id)) return sendProblem(res, 404, "Not Found");
   next();
 }
+
+// A user id must be a UUID (Auth's ids). Like the numeric check, this keeps the path we call from being changed.
+const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+export const isUuid = (value: string): boolean => UUID.test(value);
+
+export function requireUuid(_req: Request, res: Response, next: NextFunction, id: string): void {
+  if (!isUuid(id)) return sendProblem(res, 404, "Not Found");
+  next();
+}
